@@ -5,6 +5,7 @@ const SESSION_TTL_SECONDS = 12 * 60 * 60;
 const sessionSecret = process.env.SESSION_SECRET;
 const cookieName = process.env.NODE_ENV === 'production' ? '__Host-mekdela-session' : 'mekdela-session';
 const secureCookie = process.env.NODE_ENV === 'production';
+const cookieSameSite = secureCookie ? 'None' : 'Lax';
 
 if (sessionSecret && Buffer.byteLength(sessionSecret) < 32) {
   throw new Error('SESSION_SECRET must contain at least 32 bytes.');
@@ -30,7 +31,7 @@ function setCookie(response, token) {
     `${cookieName}=${token}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Lax',
+    `SameSite=${cookieSameSite}`,
     `Max-Age=${SESSION_TTL_SECONDS}`,
   ];
   if (secureCookie) flags.push('Secure');
@@ -38,7 +39,7 @@ function setCookie(response, token) {
 }
 
 export function clearSessionCookie(response) {
-  const flags = [`${cookieName}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
+  const flags = [`${cookieName}=`, 'Path=/', 'HttpOnly', `SameSite=${cookieSameSite}`, 'Max-Age=0'];
   if (secureCookie) flags.push('Secure');
   response.append('Set-Cookie', flags.join('; '));
 }
