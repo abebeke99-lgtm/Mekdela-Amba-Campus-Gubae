@@ -19,7 +19,7 @@ This project contains the Mekdela Amba Campus Gubae public website (`/`, `/about
 - Migration `002_department_management.sql` adds the department active status and inserts the 18 approved department names with conflict-safe matching. Student registration choices use the database's actual department and location records; no sample locations are seeded.
 - Migrations `004_user_management.sql` and `005_admin_profile.sql` add account active-status fields and nullable administrator first/last names. These are additive migrations and preserve existing account and student records.
 - `GET /api/departments` returns the current active departments for public registration; the registration form refreshes the list on focus, periodically, and when another dashboard tab changes reference data. Administrators can add, rename, activate, deactivate, and safely delete departments. A department with linked students cannot be deleted and should be deactivated instead.
-- Public contact submissions are validated, rate-limited, and stored for administrator review. They are not emailed. An administrator can review them in the Contact Messages dashboard page; do not enter sensitive personal information.
+- Public contact submissions are validated, rate-limited, and stored; they are not emailed. Do not enter sensitive personal information. The administrator inbox page and listing endpoint have been removed; stored contact messages are preserved.
 - For deployment, serve the frontend and API on a compatible site configuration, set the exact CORS allowlist, configure the pooled `DATABASE_URL`, and run the migration step with the direct `DIRECT_URL` before starting the API with `npm start`.
 
 ## Administrator API
@@ -47,7 +47,6 @@ All admin routes must enforce administrator authorization. Use a secure, HTTP-on
 | `DELETE` | `/api/admin/departments/:id` | Delete only if no student references it; returns `409` and recommends deactivation otherwise. Foreign keys remain restrictive. |
 | `GET` | `/api/admin/dashboard/statistics` | Return actual aggregates including `totalDepartments`, `activeDepartments`, and `inactiveDepartments`; rate is 0-100 percent and `newStudents` counts registrations in the backend's active reporting period. |
 | `GET` | `/api/admin/dashboard/analytics` | Return every department (including zero-student departments), department and region student counts, the eight most recent registrations, and monthly registration counts for the past 12 months. |
-| `GET` | `/api/admin/contact-messages?page=1&pageSize=20` | Return paginated contact submissions; administrator session required. |
 | `GET` | `/api/admin/locations/regions` | Return actual regions as an array or `{ "items": [...] }`; each item has `id` and `name`. |
 | `GET` | `/api/admin/locations/zones?regionId=...` | Return zones belonging to the selected region. |
 | `GET` | `/api/admin/locations/woredas?zoneId=...` | Return woredas belonging to the selected zone. |

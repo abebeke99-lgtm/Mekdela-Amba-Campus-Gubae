@@ -6,6 +6,7 @@ import {
   BarChart3,
   Building2,
   CalendarDays,
+  CheckCircle2,
   Check,
   ChevronDown,
   Eye,
@@ -13,7 +14,6 @@ import {
   GraduationCap,
   LayoutDashboard,
   LogOut,
-  Mail,
   Menu,
   Pencil,
   Search,
@@ -23,20 +23,25 @@ import {
   Trash2,
   UserPlus,
   Users,
+  XCircle,
   X,
 } from 'lucide-react';
 import { api } from './services/api.js';
 import { downloadStudentReport, downloadStudentsDocx } from './utils/downloads.js';
 import AdminUserManagement from './AdminUserManagement.jsx';
 import AdminSettings from './AdminSettings.jsx';
+import { useTranslation } from './i18n/TranslationProvider.jsx';
 import { notifyDepartmentsUpdated } from './services/departmentEvents.js';
+import { passwordLengthError } from './utils/passwordValidation.js';
 import './admin.css';
 
 const PAGE_SIZE = 5;
+const YEAR_LEVELS = ['Remedial', '12th Grade', '1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'];
+const DEPARTMENT_OPTIONAL_YEAR_LEVELS = ['Remedial', '12th Grade'];
+const DEPARTMENT_REQUIRED_YEAR_LEVELS = YEAR_LEVELS.slice(2);
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: LayoutDashboard },
-  { label: 'Contact Messages', icon: Mail },
-  { label: 'Department Management', icon: Building2, group: 'REFERENCE DATA' },
+  { label: 'Department Management', icon: Building2 },
   { label: 'User Management', icon: Users },
   { label: 'Student Information', icon: GraduationCap },
   { label: 'Settings', icon: Settings },
@@ -44,11 +49,11 @@ const NAV_ITEMS = [
 ];
 
 function studentField(student, key) {
-  return student?.[key]?.name || student?.[`${key}Name`] || '-';
+  return student?.[key]?.name || student?.[`${key}Name`] || '';
 }
 
 function departmentName(student) {
-  return student?.department?.name || student?.departmentName || '-';
+  return student?.department?.name || student?.departmentName || '';
 }
 
 function isRegistered(status) {
@@ -73,21 +78,14 @@ function adminInitials(user) {
   return adminName(user).split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 }
 
-function formatContactDate(value) {
+function formatStudentDate(value, locale = 'en-US') {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
-    ? 'Date unavailable'
-    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+    ? ''
+    : new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
-function formatStudentDate(value) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? 'Date unavailable'
-    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
-}
-
-function validateStudentFields(values) {
+function validateStudentFields(values, includeCreateFields = false) {
   const firstName = String(values.firstName || '').trim();
   const lastName = String(values.lastName || '').trim();
   const phoneNumber = String(values.phoneNumber || '').trim();
@@ -97,28 +95,48 @@ function validateStudentFields(values) {
   if (!namePattern.test(lastName)) errors.lastName = lastName ? 'Enter a valid last name.' : 'Last name is required.';
   const phoneDigits = phoneNumber.replace(/\D/g, '').length;
   if (!/^[+()\d.\-\s]{7,30}$/.test(phoneNumber) || phoneDigits < 7 || phoneDigits > 15) errors.phoneNumber = 'Enter a phone number containing 7 to 15 digits.';
-  for (const field of ['departmentId', 'regionId', 'zoneId', 'woredaId']) {
-    if (!String(values[field] || '').trim()) errors[field] = `Select a ${field.replace('Id', '').toLowerCase()}.`;
+  const departmentRequired = DEPARTMENT_REQUIRED_YEAR_LEVELS.includes(values.yearLevel);
+  if (departmentRequired && !String(values.departmentId || '').trim()) errors.departmentId = 'Select a department.';
+  for (const [field, label] of [
+    ['regionName', 'Region'],
+    ['zoneName', 'Zone'],
+    ['woredaName', 'Woreda'],
+  ]) {
+    const value = String(values[field] || '').trim();
+    if (!value) errors[field] = `${label} is required.`;
+    else if (value.length > 100) errors[field] = `${label} must be 100 characters or fewer.`;
+  }
+  if (includeCreateFields) {
+    const ageValue = String(values.age ?? '').trim();
+    const parsedAge = Number(ageValue);
+    if (!ageValue) errors.age = 'Age is required.';
+    else if (!Number.isInteger(parsedAge) || parsedAge < 15 || parsedAge > 80) errors.age = 'Age must be a whole number from 15 to 80.';
+    if (!YEAR_LEVELS.includes(values.yearLevel)) errors.yearLevel = 'Select a year level.';
+    const passwordError = passwordLengthError(String(values.password || ''));
+    if (passwordError) errors.password = passwordError;
   }
   return errors;
 }
 
-function validateStudent(values) {
-  return Object.values(validateStudentFields(values))[0] || '';
+function validateStudent(values, includeCreateFields = false) {
+  return Object.values(validateStudentFields(values, includeCreateFields))[0] || '';
 }
 
 function AppNotice({ notice, onDismiss }) {
+  const { t } = useTranslation();
   if (!notice) return null;
-  return <div className={`admin-notice ${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'}><span>{notice.text}</span><button aria-label="Dismiss message" onClick={onDismiss}><X size={15} /></button></div>;
+  return <div className={`admin-notice ${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'}><span>{t(notice.text, notice.values)}</span><button aria-label={t('Dismiss message')} onClick={onDismiss}><X size={15} /></button></div>;
 }
 
 export default function AdminDashboard() {
+  const { t, language } = useTranslation();
   const [session, setSession] = useState({ status: 'checking', user: null, error: '' });
   const [activePage, setActivePage] = useState('Dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [departments, setDepartments] = useState([]);
   const [regions, setRegions] = useState([]);
   const [departmentId, setDepartmentId] = useState('');
+  const [yearLevelFilter, setYearLevelFilter] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [studentSortBy, setStudentSortBy] = useState('registrationDate');
@@ -136,18 +154,14 @@ export default function AdminDashboard() {
   const [departmentRefreshKey, setDepartmentRefreshKey] = useState(0);
   const [savingStudent, setSavingStudent] = useState(false);
   const [deletingStudentId, setDeletingStudentId] = useState(null);
+  const deletingStudentRef = useRef(false);
+  const studentViewRequestRef = useRef(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [exporting, setExporting] = useState('');
   const [connection, setConnection] = useState('checking');
   const [notice, setNotice] = useState(null);
   const [modal, setModal] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [contactMessages, setContactMessages] = useState([]);
-  const [contactMessagesTotal, setContactMessagesTotal] = useState(0);
-  const [contactMessagesPage, setContactMessagesPage] = useState(1);
-  const [contactMessagesRetry, setContactMessagesRetry] = useState(0);
-  const [loadingContactMessages, setLoadingContactMessages] = useState(false);
-  const [contactMessagesError, setContactMessagesError] = useState('');
 
   function reportError(error) {
     setConnection(error.status === 0 || error.status >= 500 ? 'issue' : 'connected');
@@ -208,26 +222,16 @@ export default function AdminDashboard() {
     const controller = new AbortController();
     setLoadingDepartments(true);
     setDepartmentManagementError('');
-    Promise.allSettled([
-      api.departments(controller.signal),
-      api.regions(controller.signal),
-    ])
-      .then(([managementResult, regionsResult]) => {
+    api.departments(controller.signal)
+      .then((items) => {
         if (controller.signal.aborted) return;
-        if (managementResult.status === 'fulfilled') {
-          setDepartments(managementResult.value);
-        } else {
-          setDepartmentManagementError(managementResult.reason.message);
-          reportError(managementResult.reason);
-        }
-        if (regionsResult.status === 'fulfilled') {
-          setRegions(regionsResult.value);
-        } else {
-          reportError(regionsResult.reason);
-        }
-        if ([managementResult, regionsResult].every((result) => result.status === 'fulfilled')) {
-          setConnection('connected');
-        }
+        setDepartments(items);
+        setConnection('connected');
+      })
+      .catch((error) => {
+        if (controller.signal.aborted || error.name === 'AbortError') return;
+        setDepartmentManagementError(error.message);
+        reportError(error);
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -236,6 +240,19 @@ export default function AdminDashboard() {
       });
     return () => controller.abort();
   }, [session.status, departmentRefreshKey]);
+
+  useEffect(() => {
+    if (session.status !== 'authenticated') return undefined;
+    const controller = new AbortController();
+    api.regions(controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setRegions(items);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted && error.name !== 'AbortError') reportError(error);
+      });
+    return () => controller.abort();
+  }, [session.status]);
 
   useEffect(() => {
     if (session.status !== 'authenticated') return undefined;
@@ -277,6 +294,7 @@ export default function AdminDashboard() {
     const timer = window.setTimeout(() => {
       api.students({
         departmentId,
+        yearLevel: yearLevelFilter,
         search,
         page,
         pageSize: PAGE_SIZE,
@@ -298,31 +316,9 @@ export default function AdminDashboard() {
         .finally(() => { if (!controller.signal.aborted) setLoadingStudents(false); });
     }, 160);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [session.status, activePage, departmentId, search, page, studentSortBy, studentSortOrder, refreshKey]);
-
-  useEffect(() => {
-    if (session.status !== 'authenticated' || activePage !== 'Contact Messages') return undefined;
-    const controller = new AbortController();
-    setLoadingContactMessages(true);
-    setContactMessagesError('');
-    api.contactMessages({ page: contactMessagesPage, signal: controller.signal })
-      .then((result) => {
-        setContactMessages(result.items);
-        setContactMessagesTotal(result.total);
-        setConnection('connected');
-      })
-      .catch((error) => {
-        if (error.name !== 'AbortError') {
-          setContactMessagesError(error.message);
-          reportError(error);
-        }
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoadingContactMessages(false); });
-    return () => controller.abort();
-  }, [session.status, activePage, contactMessagesPage, contactMessagesRetry]);
+  }, [session.status, activePage, departmentId, yearLevelFilter, search, page, studentSortBy, studentSortOrder, refreshKey]);
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const contactMessagesPageCount = Math.max(1, Math.ceil(contactMessagesTotal / 20));
   const selectedDepartment = useMemo(
     () => departments.find((department) => String(department.id) === departmentId)?.name || '',
     [departments, departmentId],
@@ -332,10 +328,9 @@ export default function AdminDashboard() {
   const noticeDisplayedInline = notice?.type === 'error' && (
     (activePage === 'Student Information' && notice.text === studentsError)
     || (activePage === 'Dashboard' && notice.text === analyticsError)
-    || (activePage === 'Contact Messages' && notice.text === contactMessagesError)
     || (activePage === 'Department Management' && notice.text === departmentManagementError)
   );
-  const today = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date());
+  const today = new Intl.DateTimeFormat(language === 'am' ? 'am-ET' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date());
 
   async function logout() {
     if (loggingOut) return;
@@ -359,6 +354,7 @@ export default function AdminDashboard() {
     try {
       const records = await api.allStudents({
         departmentId,
+        yearLevel: yearLevelFilter,
         search,
         sortBy: studentSortBy,
         sortOrder: studentSortOrder,
@@ -367,7 +363,7 @@ export default function AdminDashboard() {
         setNotice({ type: 'info', text: 'There are no student records to include in this download.' });
       } else if (kind === 'word') {
         await downloadStudentsDocx(records, selectedDepartment);
-        setNotice({ type: 'success', text: `${records.length} student records exported to Word.` });
+        setNotice({ type: 'success', text: '{count} student records exported to Word.', values: { count: records.length } });
       } else {
         downloadStudentReport(records, selectedDepartment);
         setNotice({ type: 'success', text: 'Student report downloaded.' });
@@ -388,12 +384,22 @@ export default function AdminDashboard() {
     }
     setSavingStudent(true);
     try {
-      await api.updateStudent(id, { ...values, firstName: values.firstName.trim(), lastName: values.lastName.trim(), phoneNumber: values.phoneNumber.trim() });
+      await api.updateStudent(id, {
+        firstName: values.firstName.trim(),
+        lastName: values.lastName.trim(),
+        phoneNumber: values.phoneNumber.trim(),
+        departmentId: values.departmentId || null,
+        regionName: values.regionName.trim(),
+        zoneName: values.zoneName.trim(),
+        woredaName: values.woredaName.trim(),
+        registrationStatus: values.registrationStatus,
+      });
       setModal(null);
       setNotice({ type: 'success', text: 'Student record updated.' });
       setRefreshKey((key) => key + 1);
     } catch (error) {
-      reportError(error);
+      if (error.status === 401) reportError(error);
+      return error;
     } finally {
       setSavingStudent(false);
     }
@@ -401,18 +407,9 @@ export default function AdminDashboard() {
 
   async function createStudent(values) {
     if (savingStudent) return;
-    const message = validateStudent({
-      ...values,
-      regionId: values.regionName,
-      zoneId: values.zoneName,
-      woredaId: values.woredaName,
-    });
+    const message = validateStudent(values, true);
     if (message) {
       setNotice({ type: 'error', text: message });
-      return;
-    }
-    if (String(values.password || '').length < 4 || String(values.password || '').length > 8) {
-      setNotice({ type: 'error', text: 'Password must be 4 to 8 characters.' });
       return;
     }
     setSavingStudent(true);
@@ -421,7 +418,9 @@ export default function AdminDashboard() {
         firstName: values.firstName.trim(),
         lastName: values.lastName.trim(),
         phoneNumber: values.phoneNumber.trim(),
-        departmentId: values.departmentId,
+        departmentId: values.departmentId || null,
+        age: Number(values.age),
+        yearLevel: values.yearLevel,
         regionName: values.regionName.trim(),
         zoneName: values.zoneName.trim(),
         woredaName: values.woredaName.trim(),
@@ -431,29 +430,34 @@ export default function AdminDashboard() {
       setNotice({ type: 'success', text: 'Student account created.' });
       setRefreshKey((key) => key + 1);
     } catch (error) {
-      reportError(error);
+      if (error.status === 401) reportError(error);
+      return error;
     } finally {
       setSavingStudent(false);
     }
   }
 
   async function deleteStudent(student) {
-    if (deletingStudentId !== null) return;
-    if (!window.confirm(`Delete ${student.firstName} ${student.lastName}'s student record? This cannot be undone.`)) return;
+    if (deletingStudentRef.current) return;
+    if (!window.confirm(t('Delete {name}’s student record? This cannot be undone.', { name: `${student.firstName} ${student.lastName}`.trim() }))) return;
+    deletingStudentRef.current = true;
     setDeletingStudentId(student.id);
     try {
       await api.deleteStudent(student.id);
       setNotice({ type: 'success', text: 'Student record deleted.' });
       if (students.length === 1 && page > 1) setPage((value) => value - 1);
-      else setRefreshKey((key) => key + 1);
+      setRefreshKey((key) => key + 1);
     } catch (error) {
       reportError(error);
     } finally {
+      deletingStudentRef.current = false;
       setDeletingStudentId(null);
     }
   }
 
   async function loadStudentDetails(studentId) {
+    if (studentViewRequestRef.current !== null) return;
+    studentViewRequestRef.current = studentId;
     setModal({ type: 'view', studentId, student: null, loading: true, error: '' });
     try {
       const { student: record } = await api.adminStudent(studentId);
@@ -465,6 +469,8 @@ export default function AdminDashboard() {
       setModal((current) => current?.type === 'view' && current.studentId === studentId
         ? { ...current, loading: false, error: error.message || 'Unable to load this student record.' }
         : current);
+    } finally {
+      if (studentViewRequestRef.current === studentId) studentViewRequestRef.current = null;
     }
   }
 
@@ -478,11 +484,11 @@ export default function AdminDashboard() {
     setPage(1);
   }
 
-  if (session.status === 'checking') return <main className="admin-checking"><span className="admin-spinner" />Checking administrator session</main>;
+  if (session.status === 'checking') return <main className="admin-checking"><span className="admin-spinner" />{t('Checking administrator session')}</main>;
   if (session.status === 'forbidden') {
-    return <main className="admin-login"><section className="admin-login-panel"><div className="admin-login-mark"><GraduationCap size={24} /></div><p className="admin-eyebrow">MEKDELA AMBA UNIVERSITY</p><h1>Access denied</h1><p className="admin-login-subtitle" role="alert">{session.error}</p><button className="admin-secondary" onClick={logout} disabled={loggingOut}>{loggingOut ? 'Signing out...' : 'Sign out'}</button></section></main>;
+    return <main className="admin-login"><section className="admin-login-panel"><div className="admin-login-mark"><GraduationCap size={24} /></div><p className="admin-eyebrow">MEKDELA AMBA UNIVERSITY</p><h1>{t('Access denied')}</h1><p className="admin-login-subtitle" role="alert">{t(session.error)}</p><button className="admin-secondary" onClick={logout} disabled={loggingOut}>{loggingOut ? t('Signing out…') : t('Sign out')}</button></section></main>;
   }
-  if (session.status === 'signedOut' || session.status === 'signingIn') return <main className="admin-checking"><span className="admin-spinner" />Redirecting to sign in</main>;
+  if (session.status === 'signedOut' || session.status === 'signingIn') return <main className="admin-checking"><span className="admin-spinner" />{t('Redirecting to sign in')}</main>;
 
   const user = session.user;
   const dashboard = activePage === 'Dashboard';
@@ -498,42 +504,44 @@ export default function AdminDashboard() {
   const hasMorePages = pageCount > 5 && visiblePages.at(-1) < pageCount;
   return (
     <div className={`admin-shell ${sidebarOpen ? 'navigation-open' : ''}`}>
-      {sidebarOpen && <button className="admin-navigation-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
+      {sidebarOpen && <button className="admin-navigation-backdrop" aria-label={t('Close navigation')} onClick={() => setSidebarOpen(false)} />}
       <aside className="admin-sidebar" id="admin-navigation">
-        <div className="admin-sidebar-brand"><span className="admin-logo-mark"><GraduationCap size={28} /></span><span className="admin-brand-copy"><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>Student Management System</small></span></div>
-        <nav className="admin-nav" aria-label="Admin navigation">
-          {NAV_ITEMS.map(({ label, icon: Icon, group }) => <React.Fragment key={label}>{group && <span className="admin-nav-group">{group}</span>}<button className={`admin-nav-item ${activePage === label ? 'active' : ''} ${label === 'Logout' ? 'logout' : ''}`} aria-current={activePage === label ? 'page' : undefined} disabled={label === 'Logout' && loggingOut} onClick={() => label === 'Logout' ? logout() : (setActivePage(label), setNotice(null), setSidebarOpen(false))}><Icon size={19} /><span>{label === 'Logout' && loggingOut ? 'Logging out…' : label}</span>{activePage === label && <i />}</button></React.Fragment>)}
+        <div className="admin-sidebar-brand"><span className="admin-logo-mark"><GraduationCap size={28} /></span><span className="admin-brand-copy"><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>{t('Student Management System')}</small></span></div>
+        <nav className="admin-nav" aria-label={t('Admin navigation')}>
+          {NAV_ITEMS.map(({ label, icon: Icon }) => <button key={label} className={`admin-nav-item ${activePage === label ? 'active' : ''} ${label === 'Logout' ? 'logout' : ''}`} aria-current={activePage === label ? 'page' : undefined} disabled={label === 'Logout' && loggingOut} onClick={() => label === 'Logout' ? logout() : (setActivePage(label), setNotice(null), setSidebarOpen(false))}><Icon size={19} /><span>{label === 'Logout' && loggingOut ? t('Logging out…') : t(label)}</span>{activePage === label && <i />}</button>)}
         </nav>
       </aside>
 
       <main className="admin-main">
         <header className="admin-topbar">
-          <button className="admin-menu-toggle" type="button" aria-label={sidebarOpen ? 'Close admin navigation' : 'Open admin navigation'} aria-controls="admin-navigation" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((open) => !open)}><Menu size={21} /></button>
-          <div className="admin-header-title"><span>Student Management System</span><strong>{activePage === 'Dashboard' ? 'Dashboard' : activePage}</strong></div>
-          <div className="admin-user-menu" aria-label="Signed-in administrator">
-            <span className="admin-top-avatar">{adminInitials(user)}</span>
-            <span><strong>{user?.name || user?.fullName || user?.email || 'Administrator'}</strong><small>{user?.email || 'Administrator account'}</small></span>
+          <button className="admin-menu-toggle" type="button" aria-label={t(sidebarOpen ? 'Close navigation menu' : 'Open navigation menu')} aria-controls="admin-navigation" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((open) => !open)}><Menu size={21} /></button>
+          <div className="admin-header-title"><span>{t('Student Management System')}</span><h1>{t(activePage)}</h1></div>
+          <div className="admin-topbar-actions">
+            <div className="admin-user-menu" aria-label={t('Signed-in administrator')}>
+              <span className="admin-top-avatar">{adminInitials(user)}</span>
+              <span><strong>{user?.name || user?.fullName || user?.email || t('Administrator')}</strong><small>{user?.email || t('Administrator account')}</small></span>
+            </div>
           </div>
         </header>
         {!showTable && notice && !noticeDisplayedInline && <div className="admin-page-content"><AppNotice notice={notice} onDismiss={() => setNotice(null)} /></div>}
 
         {showTable && <div className="admin-page-content">
-          {dashboard && <section className="admin-page-intro"><div><p>OVERVIEW</p><h1>Welcome{user?.name ? `, ${user.name}` : ''}</h1><span>Manage student registrations and university records.</span></div></section>}
-
-          {dashboard && <section className="admin-statistics" aria-label="Dashboard statistics"><StatCard label="Total Students" value={totalStudents} icon={Users} tone="blue" /><StatCard label="New Students" value={newStudents} icon={UserPlus} tone="green" /><StatCard label="Departments" value={totalDepartments} icon={GraduationCap} tone="orange" /><StatCard label="Registration Rate" value={registrationRate == null ? '-' : `${registrationRate}%`} icon={BarChart3} tone="navy" /></section>}
+          {dashboard && <section className="admin-statistics" aria-label={t('Dashboard statistics')}><StatCard label={t('Total Students')} value={totalStudents} icon={Users} tone="blue" /><StatCard label={t('New Students')} value={newStudents} icon={UserPlus} tone="green" /><StatCard label={t('Departments')} value={totalDepartments} icon={GraduationCap} tone="orange" /><StatCard label={t('Registration Rate')} value={registrationRate == null ? '-' : `${registrationRate}%`} icon={BarChart3} tone="navy" /></section>}
 
           {!noticeDisplayedInline && <AppNotice notice={notice} onDismiss={() => setNotice(null)} />}
           {!dashboard && <div className="admin-workspace table-only">
             <section className="admin-table-section">
-              <div className="admin-toolbar"><label className="admin-search"><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search students..." aria-label="Search student records" /></label><label className="admin-department-filter"><span>Department</span><Select value={departmentId} onChange={(value) => { setDepartmentId(value); setPage(1); }} items={departments} placeholder="All Departments" disabled={loadingDepartments} includeAll allowInactive /></label><div className="admin-download-actions"><button className="admin-word-button" onClick={() => exportRecords('word')} disabled={Boolean(exporting)}><FileText size={16} />{exporting === 'word' ? 'Preparing...' : 'Export to Word'}</button><button className="admin-report-button" onClick={() => exportRecords('report')} disabled={Boolean(exporting)}><ArrowDownToLine size={16} />{exporting === 'report' ? 'Preparing...' : 'Download Report'}</button></div><span className="admin-date"><CalendarDays size={15} />Today: {today}</span></div>
-              {studentsError && <div className="admin-student-data-error" role="alert"><span>{studentsError}</span><button className="admin-secondary" type="button" onClick={() => setRefreshKey((key) => key + 1)}>Retry</button></div>}
-              {loadingStudents && students.length > 0 && <p className="admin-student-loading" role="status"><span className="admin-spinner small" />Loading student records…</p>}
+              <div className="admin-toolbar"><label className="admin-search"><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={t('Search students...')} aria-label={t('Search student records')} /></label><label className="admin-department-filter"><span>{t('Department')}</span><Select value={departmentId} onChange={(value) => { setDepartmentId(value); setPage(1); }} items={departments} placeholder="All Departments" disabled={loadingDepartments} includeAll allowInactive /></label><label className="admin-year-level-filter"><span>{t('Year Level')}</span><select value={yearLevelFilter} onChange={(event) => { setYearLevelFilter(event.target.value); setPage(1); }} aria-label={t('Filter by year level')}><option value="">{t('All Year Levels')}</option>{YEAR_LEVELS.map((level) => <option key={level} value={level}>{t(level)}</option>)}</select></label><div className="admin-download-actions"><button className="admin-word-button" onClick={() => exportRecords('word')} disabled={Boolean(exporting)}><FileText size={16} />{exporting === 'word' ? t('Preparing...') : t('Export to Word')}</button><button className="admin-report-button" onClick={() => exportRecords('report')} disabled={Boolean(exporting)}><ArrowDownToLine size={16} />{exporting === 'report' ? t('Preparing...') : t('Download Report')}</button></div><span className="admin-date"><CalendarDays size={15} />{t('Today')}: {today}</span></div>
+              {studentsError && <div className="admin-student-data-error" role="alert"><span>{t(studentsError)}</span><button className="admin-secondary" type="button" onClick={() => setRefreshKey((key) => key + 1)}>{t('Retry')}</button></div>}
+              {loadingStudents && students.length > 0 && <p className="admin-student-loading" role="status"><span className="admin-spinner small" />{t('Loading student records…')}</p>}
               <div className="admin-table-scroll"><table className="admin-student-table"><thead><tr>
-                <th>No.</th>
+                <th>{t('No.')}</th>
                 {[
                   ['First Name', 'firstName'],
                   ['Last Name', 'lastName'],
                   ['Phone Number', 'phoneNumber'],
+                  ['Age', null],
+                  ['Year Level', null],
                   ['Department', 'department'],
                   ['Region', null],
                   ['Zone', null],
@@ -542,17 +550,40 @@ export default function AdminDashboard() {
                   ['Status', 'status'],
                 ].map(([label, field]) => <th key={label} aria-sort={field && studentSortBy === field ? (studentSortOrder === 'asc' ? 'ascending' : 'descending') : undefined}>
                   {field
-                    ? <button className="admin-sort-button" type="button" onClick={() => sortStudentsBy(field)} aria-label={`Sort by ${label}${studentSortBy === field ? `, ${studentSortOrder === 'asc' ? 'ascending' : 'descending'}` : ''}`}>{label}<span aria-hidden="true">{studentSortBy === field ? (studentSortOrder === 'asc' ? '↑' : '↓') : '↕'}</span></button>
-                    : label}
+                    ? <button className="admin-sort-button" type="button" onClick={() => sortStudentsBy(field)} aria-label={t('Sort by {label}{order}', { label: t(label), order: studentSortBy === field ? `, ${t(studentSortOrder === 'asc' ? 'ascending' : 'descending')}` : '' })}>{t(label)}<span aria-hidden="true">{studentSortBy === field ? (studentSortOrder === 'asc' ? '↑' : '↓') : '↕'}</span></button>
+                    : t(label)}
                 </th>)}
-                <th>Actions</th>
+                <th>{t('Actions')}</th>
               </tr></thead><tbody>
-                {loadingStudents && students.length === 0 && <tr><td className="admin-table-message" colSpan="11"><span className="admin-spinner small" />Loading student records...</td></tr>}
-                {!loadingStudents && studentsError && students.length === 0 && <tr><td className="admin-table-message" colSpan="11">Student records are unavailable. Use Retry above.</td></tr>}
-                {!loadingStudents && !studentsError && students.length === 0 && <tr><td className="admin-empty" colSpan="11"><strong>No registered students found</strong><span>Change the search or department filter, or register a student.</span></td></tr>}
-                {students.map((student, index) => <tr key={student.id}><td>{(page - 1) * PAGE_SIZE + index + 1}</td><td className="admin-student-name">{student.firstName || '-'}</td><td>{student.lastName || '-'}</td><td>{student.phoneNumber || '-'}</td><td>{departmentName(student)}</td><td>{studentField(student, 'region')}</td><td>{studentField(student, 'zone')}</td><td>{studentField(student, 'woreda')}</td><td><time dateTime={student.registrationDate}>{formatStudentDate(student.registrationDate)}</time></td><td><span className={`admin-status ${isRegistered(student.registrationStatus) ? 'registered' : ''}`}><i />{String(student.registrationStatus || 'Pending').replaceAll('_', ' ')}</span></td><td><div className="admin-row-actions"><button title="View student" aria-label={`View ${student.firstName} ${student.lastName}`} onClick={() => loadStudentDetails(student.id)}><Eye size={15} /></button><button title="Edit student" aria-label={`Edit ${student.firstName} ${student.lastName}`} onClick={() => setModal({ type: 'edit', student })}><Pencil size={15} /></button><button className="delete" title="Delete student" aria-label={`Delete ${student.firstName} ${student.lastName}`} onClick={() => deleteStudent(student)} disabled={deletingStudentId !== null}><Trash2 size={15} /></button></div></td></tr>)}
+                {loadingStudents && students.length === 0 && <tr><td className="admin-table-message" colSpan="13"><span className="admin-spinner small" />{t('Loading student records...')}</td></tr>}
+                {!loadingStudents && studentsError && students.length === 0 && <tr><td className="admin-table-message" colSpan="13">{t('Student records are unavailable. Use Retry above.')}</td></tr>}
+                {!loadingStudents && !studentsError && students.length === 0 && <tr><td className="admin-empty" colSpan="13"><strong>{t('No registered students found')}</strong><span>{t('Change the search or department filter, or register a student.')}</span></td></tr>}
+                {students.map((student, index) => {
+                  const name = [student.firstName, student.lastName].filter(Boolean).join(' ') || t('student');
+                  const deleting = deletingStudentId !== null;
+                  const blockedTitle = 'Wait for the current student deletion to finish.';
+                  return <tr key={student.id}>
+                    <td>{(page - 1) * PAGE_SIZE + index + 1}</td>
+                    <td className="admin-student-name">{student.firstName || t('Not provided')}</td>
+                    <td>{student.lastName || t('Not provided')}</td>
+                    <td>{student.phoneNumber || t('Not provided')}</td>
+                    <td>{student.age ?? t('Not provided')}</td>
+                    <td>{student.yearLevel ? t(student.yearLevel) : t('Not provided')}</td>
+                    <td>{departmentName(student) || t('Not provided')}</td>
+                    <td>{studentField(student, 'region') || t('Not provided')}</td>
+                    <td>{studentField(student, 'zone') || t('Not provided')}</td>
+                    <td>{studentField(student, 'woreda') || t('Not provided')}</td>
+                    <td><time dateTime={student.registrationDate}>{formatStudentDate(student.registrationDate, language === 'am' ? 'am-ET' : 'en-US') || t('Date unavailable')}</time></td>
+                    <td><span className={`admin-status ${isRegistered(student.registrationStatus) ? 'registered' : ''}`}><i />{t(String(student.registrationStatus || 'Pending').replaceAll('_', ' '))}</span></td>
+                    <td><div className="admin-row-actions">
+                      <button type="button" className="admin-view-button" title={t(deleting ? blockedTitle : 'View {name}’s information', { name })} aria-label={t(deleting ? 'View {name}’s information; disabled while a student deletion is in progress' : 'View {name}’s information', { name })} onClick={() => loadStudentDetails(student.id)} disabled={deleting}><Eye size={14} /><span>{t('View')}</span></button>
+                      <button type="button" title={t(deleting ? blockedTitle : 'Edit {name}’s record', { name })} aria-label={t(deleting ? 'Edit {name}’s record; disabled while a student deletion is in progress' : 'Edit {name}’s record', { name })} onClick={() => setModal({ type: 'edit', student })} disabled={deleting}><Pencil size={15} /></button>
+                      <button type="button" className="delete" title={t(deleting ? blockedTitle : 'Delete {name}’s record', { name })} aria-label={t(deleting ? 'Delete {name}’s record; disabled while a student deletion is in progress' : 'Delete {name}’s record', { name })} onClick={() => deleteStudent(student)} disabled={deleting}><Trash2 size={15} /></button>
+                    </div></td>
+                  </tr>;
+                })}
               </tbody></table></div>
-              <footer className="admin-table-footer"><span>Showing <strong>{displayStart} to {displayEnd}</strong> of <strong>{total}</strong> students</span><div><button aria-label="Previous page" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={page <= 1 || loadingStudents}><ArrowLeft size={15} />Previous</button>{visiblePages.map((number) => <button key={number} className={number === page ? 'current' : ''} onClick={() => setPage(number)} disabled={loadingStudents}>{number}</button>)}{hasMorePages && <><span>...</span><button onClick={() => setPage(pageCount)} disabled={loadingStudents}>{pageCount}</button></>}<button aria-label="Next page" onClick={() => setPage((value) => Math.min(pageCount, value + 1))} disabled={page >= pageCount || loadingStudents}>Next<ArrowRight size={15} /></button></div></footer>
+              <footer className="admin-table-footer"><span>{t('Showing')} <strong>{displayStart} {t('to')} {displayEnd}</strong> {t('of')} <strong>{total}</strong> {t('students')}</span><div><button aria-label={t('Previous page')} onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={page <= 1 || loadingStudents}><ArrowLeft size={15} />{t('Previous')}</button>{visiblePages.map((number) => <button key={number} className={number === page ? 'current' : ''} onClick={() => setPage(number)} disabled={loadingStudents}>{number}</button>)}{hasMorePages && <><span>...</span><button onClick={() => setPage(pageCount)} disabled={loadingStudents}>{pageCount}</button></>}<button aria-label={t('Next page')} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} disabled={page >= pageCount || loadingStudents}>{t('Next')}<ArrowRight size={15} /></button></div></footer>
             </section>
           </div>}
 
@@ -563,7 +594,7 @@ export default function AdminDashboard() {
             onRetry={() => setRefreshKey((key) => key + 1)}
           />}
 
-          <footer className="admin-system-footer"><span className={`connection-dot ${connection}`} /><span>System Status: {connection === 'connected' ? 'API connected' : connection === 'issue' ? 'Connection issue' : 'Checking...'}</span><span className="admin-session-status"><ShieldCheck size={17} />Administrator session secured</span></footer>
+          <footer className="admin-system-footer"><span className={`connection-dot ${connection}`} /><span>{t('System Status')}: {t(connection === 'connected' ? 'API connected' : connection === 'issue' ? 'Connection issue' : 'Checking...')}</span><span className="admin-session-status"><ShieldCheck size={17} />{t('Administrator session secured')}</span></footer>
         </div>}
 
         {activePage === 'Department Management' && <div className="admin-page-content">
@@ -577,21 +608,7 @@ export default function AdminDashboard() {
               setRefreshKey((key) => key + 1);
             }}
           />
-          <footer className="admin-system-footer"><span className={`connection-dot ${connection}`} /><span>System Status: {connection === 'connected' ? 'API connected' : connection === 'issue' ? 'Connection issue' : 'Checking...'}</span><span className="admin-session-status"><ShieldCheck size={17} />Administrator session secured</span></footer>
-        </div>}
-
-        {activePage === 'Contact Messages' && <div className="admin-page-content admin-simple-page">
-          <section className="admin-page-heading"><div><p className="admin-eyebrow">WORKSPACE | INBOX</p><h1>Contact Messages</h1><p>Messages submitted through the public contact form.</p></div><button className="admin-secondary" onClick={() => setActivePage('Dashboard')}>Back to Dashboard</button></section>
-          {contactMessagesError && <div className="admin-analytics-error" role="alert"><span>{contactMessagesError}</span><button className="admin-secondary" onClick={() => setContactMessagesRetry((key) => key + 1)}>Retry</button></div>}
-          {loadingContactMessages && contactMessages.length === 0
-            ? <p className="admin-analytics-message"><span className="admin-spinner small" /> Loading contact messages…</p>
-            : contactMessages.length === 0
-              ? !contactMessagesError && <section className="admin-contact-empty">No contact messages have been received.</section>
-              : <div className="admin-contact-list">{contactMessages.map((item) => <article className="admin-contact-message" key={item.id}>
-                <header><div><h2>{item.fullName}</h2><p>{item.email}</p></div><time>{formatContactDate(item.submittedAt)}</time></header>
-                <p className="admin-contact-message-body">{item.message}</p>
-              </article>)}</div>}
-          {contactMessagesTotal > 20 && <footer className="admin-table-footer"><span>Showing <strong>{(contactMessagesPage - 1) * 20 + 1} to {Math.min(contactMessagesPage * 20, contactMessagesTotal)}</strong> of <strong>{contactMessagesTotal}</strong> messages</span><div><button onClick={() => setContactMessagesPage((value) => Math.max(1, value - 1))} disabled={contactMessagesPage <= 1 || loadingContactMessages}><ArrowLeft size={15} />Previous</button><button onClick={() => setContactMessagesPage((value) => Math.min(contactMessagesPageCount, value + 1))} disabled={contactMessagesPage >= contactMessagesPageCount || loadingContactMessages}>Next<ArrowRight size={15} /></button></div></footer>}
+          <footer className="admin-system-footer"><span className={`connection-dot ${connection}`} /><span>{t('System Status')}: {t(connection === 'connected' ? 'API connected' : connection === 'issue' ? 'Connection issue' : 'Checking...')}</span><span className="admin-session-status"><ShieldCheck size={17} />{t('Administrator session secured')}</span></footer>
         </div>}
 
         {activePage === 'User Management' && <AdminUserManagement
@@ -610,7 +627,7 @@ export default function AdminDashboard() {
         />}
       </main>
 
-      {modal && <StudentModal key={`${modal.type}-${modal.student?.id || modal.studentId || 'new'}`} modal={modal} departments={departments} regions={regions} saving={savingStudent} onClose={() => { if (!savingStudent) setModal(null); }} onSave={saveStudent} onCreate={createStudent} onError={reportError} onLoadStudent={loadStudentDetails} />}
+      {modal && <StudentModal key={`${modal.type}-${modal.student?.id || modal.studentId || 'new'}`} modal={modal} departments={departments} saving={savingStudent} onClose={() => { if (!savingStudent) setModal(null); }} onSave={saveStudent} onCreate={createStudent} onLoadStudent={loadStudentDetails} />}
     </div>
   );
 }
@@ -620,6 +637,7 @@ function StatCard({ label, value, icon: Icon, tone }) {
 }
 
 function DashboardAnalytics({ analytics, loading, error, onRetry }) {
+  const { t, language } = useTranslation();
   const departmentStatistics = analytics?.departmentStatistics || [];
   const regionStatistics = analytics?.regionStatistics || [];
   const recentRegistrations = analytics?.recentRegistrations || [];
@@ -629,8 +647,8 @@ function DashboardAnalytics({ analytics, loading, error, onRetry }) {
   const maxTrendCount = Math.max(0, ...registrationTrends.map((item) => item.registrations));
 
   function renderDistribution(items, maxCount) {
-    if (loading) return <p className="admin-analytics-message">Loading statistics...</p>;
-    if (!items.length) return <p className="admin-analytics-message">No records available.</p>;
+    if (loading) return <p className="admin-analytics-message">{t('Loading statistics...')}</p>;
+    if (!items.length) return <p className="admin-analytics-message">{t('No records available.')}</p>;
     return <ul className="admin-analytics-list">{items.map((item) => (
       <li key={item.id}>
         <span className="admin-analytics-label" title={item.name}>{item.name}</span>
@@ -641,8 +659,8 @@ function DashboardAnalytics({ analytics, loading, error, onRetry }) {
   }
 
   return (
-    <section className="admin-analytics" aria-label="Registration analytics">
-      {error && <div className="admin-analytics-error" role="alert">{error}<button className="admin-secondary" onClick={onRetry}>Retry</button></div>}
+    <section className="admin-analytics" aria-label={t('Registration analytics')}>
+      {error && <div className="admin-analytics-error" role="alert">{t(error)}<button className="admin-secondary" onClick={onRetry}>{t('Retry')}</button></div>}
       <AnalyticsPanel title="Department Statistics" subtitle="Registered students by department">
         {renderDistribution(departmentStatistics, maxDepartmentCount)}
       </AnalyticsPanel>
@@ -651,40 +669,41 @@ function DashboardAnalytics({ analytics, loading, error, onRetry }) {
       </AnalyticsPanel>
       <AnalyticsPanel title="Registration Trends" subtitle="Monthly registrations over the past 12 months">
         {loading
-          ? <p className="admin-analytics-message">Loading trends...</p>
+          ? <p className="admin-analytics-message">{t('Loading trends...')}</p>
           : registrationTrends.length
-            ? <div className="admin-trend-chart" role="img" aria-label="Monthly student registrations for the past 12 months">
+            ? <div className="admin-trend-chart" role="img" aria-label={t('Monthly student registrations for the past 12 months')}>
               {registrationTrends.map((item) => {
                 const date = new Date(`${item.month}-01T00:00:00`);
                 const height = maxTrendCount ? Math.max(item.registrations ? 8 : 0, (item.registrations / maxTrendCount) * 100) : 0;
-                return <div key={item.month} title={`${date.toLocaleDateString('en', { month: 'long', year: 'numeric' })}: ${item.registrations} registrations`}>
+                return <div key={item.month} title={t('{month}: {count} registrations', { month: date.toLocaleDateString(language === 'am' ? 'am-ET' : 'en-US', { month: 'long', year: 'numeric' }), count: item.registrations })}>
                   <span><i style={{ height: `${height}%` }} /></span>
-                  <small>{date.toLocaleDateString('en', { month: 'short' })}</small>
+                  <small>{date.toLocaleDateString(language === 'am' ? 'am-ET' : 'en-US', { month: 'short' })}</small>
                 </div>;
               })}
             </div>
-            : <p className="admin-analytics-message">No registration history available.</p>}
+            : <p className="admin-analytics-message">{t('No registration history available.')}</p>}
       </AnalyticsPanel>
       <AnalyticsPanel title="Recent Registrations" subtitle="Latest student records">
         {loading
-          ? <p className="admin-analytics-message">Loading recent registrations...</p>
+          ? <p className="admin-analytics-message">{t('Loading recent registrations...')}</p>
           : recentRegistrations.length
             ? <ul className="admin-recent-list">{recentRegistrations.map((student) => (
               <li key={student.id}>
                 <span className="admin-recent-avatar"><GraduationCap size={16} /></span>
-                <span className="admin-recent-details"><strong>{student.firstName} {student.lastName}</strong><small>{student.departmentName} · {student.registrationStatus}</small></span>
-                <time dateTime={student.registeredAt}>{new Date(student.registeredAt).toLocaleDateString()}</time>
+                <span className="admin-recent-details"><strong>{student.firstName} {student.lastName}</strong><small>{student.departmentName} · {t(student.registrationStatus)}</small></span>
+                <time dateTime={student.registeredAt}>{new Intl.DateTimeFormat(language === 'am' ? 'am-ET' : 'en-US').format(new Date(student.registeredAt))}</time>
               </li>
             ))}</ul>
-            : <p className="admin-analytics-message">No recent registrations.</p>}
+            : <p className="admin-analytics-message">{t('No recent registrations.')}</p>}
       </AnalyticsPanel>
     </section>
   );
 }
 
 function AnalyticsPanel({ title, subtitle, children }) {
+  const { t } = useTranslation();
   return <article className="admin-analytics-panel">
-    <header><div><h2>{title}</h2><p>{subtitle}</p></div></header>
+    <header><div><h2>{t(title)}</h2><p>{t(subtitle)}</p></div></header>
     {children}
   </article>;
 }
@@ -696,17 +715,14 @@ function DepartmentManagement({
   onRetry,
   onRefresh,
 }) {
-  const [name, setName] = useState('');
-  const [newStatus, setNewStatus] = useState('active');
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  const [editingId, setEditingId] = useState('');
-  const [editingName, setEditingName] = useState('');
-  const [editingStatus, setEditingStatus] = useState('active');
+  const { t, language } = useTranslation();
+  const [departmentModal, setDepartmentModal] = useState(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [saving, setSaving] = useState(false);
   const [savingId, setSavingId] = useState('');
+  const [modalError, setModalError] = useState('');
   const [actionError, setActionError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
   const pageSize = 8;
@@ -725,77 +741,32 @@ function DepartmentManagement({
     const date = new Date(value);
     return Number.isNaN(date.getTime())
       ? '—'
-      : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+      : new Intl.DateTimeFormat(language === 'am' ? 'am-ET' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
   }
 
-  function hasDuplicateName(value, excludingId = '') {
-    const normalized = value.trim().toLocaleLowerCase();
-    return departments.some((department) => (
-      department.id !== excludingId && department.name.trim().toLocaleLowerCase() === normalized
-    ));
-  }
-
-  async function addDepartment(event) {
-    event.preventDefault();
+  async function saveDepartment({ id, name, isActive }) {
     if (saving) return;
-    const trimmedName = name.trim();
-    if (!trimmedName) {
-      setActionError('Department name is required.');
-      return;
-    }
-    if (hasDuplicateName(trimmedName)) {
-      setActionError('A department with this name already exists.');
-      return;
-    }
+    const department = id ? departments.find((item) => item.id === id) : null;
+    if (department && department.isActive !== isActive
+      && !window.confirm(t('Are you sure you want to {action} “{name}”?', { action: t(isActive ? 'activate' : 'deactivate'), name: department.name }))) return;
     setSaving(true);
-    setActionError('');
-    setActionNotice('');
+    setModalError('');
     try {
-      await api.createDepartment(trimmedName, newStatus === 'active');
-      setName('');
-      setNewStatus('active');
-      setShowCreateForm(false);
-      setSearch('');
-      setStatusFilter('all');
-      setPage(1);
-      setActionNotice('Department created successfully.');
+      if (id) {
+        await api.updateDepartment(id, name, isActive);
+      } else {
+        await api.createDepartment(name, isActive);
+        setSearch('');
+        setStatusFilter('all');
+        setPage(1);
+      }
+      setDepartmentModal(null);
+      setActionError('');
+      setActionNotice(id ? 'Department updated successfully.' : 'Department created successfully.');
       notifyDepartmentsUpdated();
       onRefresh();
     } catch (requestError) {
-      setActionError(requestError.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function updateDepartment(event, id) {
-    event.preventDefault();
-    if (saving) return;
-    const trimmedName = editingName.trim();
-    if (!trimmedName) {
-      setActionError('Department name is required.');
-      return;
-    }
-    if (hasDuplicateName(trimmedName, id)) {
-      setActionError('A department with this name already exists.');
-      return;
-    }
-    const department = departments.find((item) => item.id === id);
-    const nextIsActive = editingStatus === 'active';
-    if (department && department.isActive !== nextIsActive
-      && !window.confirm(`Are you sure you want to ${nextIsActive ? 'activate' : 'deactivate'} "${department.name}"?`)) return;
-    setSaving(true);
-    setActionError('');
-    setActionNotice('');
-    try {
-      await api.updateDepartment(id, trimmedName, nextIsActive);
-      setEditingId('');
-      setEditingName('');
-      setActionNotice('Department updated successfully.');
-      notifyDepartmentsUpdated();
-      onRefresh();
-    } catch (requestError) {
-      setActionError(requestError.message);
+      setModalError(requestError.message);
     } finally {
       setSaving(false);
     }
@@ -804,13 +775,13 @@ function DepartmentManagement({
   async function toggleDepartment(department) {
     if (savingId || saving) return;
     const nextIsActive = !department.isActive;
-    if (!window.confirm(`Are you sure you want to ${nextIsActive ? 'activate' : 'deactivate'} "${department.name}"?`)) return;
+    if (!window.confirm(t('Are you sure you want to {action} “{name}”?', { action: t(nextIsActive ? 'activate' : 'deactivate'), name: department.name }))) return;
     setSavingId(department.id);
     setActionError('');
     setActionNotice('');
     try {
       await api.setDepartmentStatus(department.id, nextIsActive);
-      setActionNotice(`Department ${nextIsActive ? 'activated' : 'deactivated'} successfully.`);
+      setActionNotice(nextIsActive ? 'Department activated successfully.' : 'Department deactivated successfully.');
       notifyDepartmentsUpdated();
       onRefresh();
     } catch (requestError) {
@@ -822,7 +793,7 @@ function DepartmentManagement({
 
   async function deleteDepartment(department) {
     if (savingId || saving || Number(department.studentCount) > 0) return;
-    if (!window.confirm(`Delete "${department.name}"? This action cannot be undone.`)) return;
+    if (!window.confirm(t('Delete “{name}”? This action cannot be undone.', { name: department.name }))) return;
     setSavingId(department.id);
     setActionError('');
     setActionNotice('');
@@ -849,83 +820,136 @@ function DepartmentManagement({
   }
 
   return (
-    <section className="admin-department-management" aria-labelledby="admin-department-heading">
+    <section className="admin-department-management" aria-label={t('Department Management')}>
       <header className="admin-department-management-header">
-        <div>
-          <p>REFERENCE DATA</p>
-          <h1 id="admin-department-heading">Department Management</h1>
-          <span>Manage the departments available for student registration.</span>
-        </div>
-        <div className="admin-department-counts" aria-label="Department totals">
-          <article><strong>{departments.length.toLocaleString()}</strong><span>Total Departments</span></article>
-          <article><strong>{Number(activeDepartments).toLocaleString()}</strong><span>Active Departments</span></article>
-          <article><strong>{Number(inactiveDepartments).toLocaleString()}</strong><span>Inactive Departments</span></article>
-        </div>
+        <button className="admin-primary" type="button" onClick={() => { setModalError(''); setDepartmentModal({ department: null }); }}>+ {t('Add Department')}</button>
       </header>
 
-      <div className="admin-department-toolbar">
-        <label className="admin-department-search"><Search size={16} /><input value={search} onChange={(event) => changeSearch(event.target.value)} placeholder="Search departments…" aria-label="Search departments" /></label>
-        <label className="admin-department-filter"><span>Status</span><select value={statusFilter} onChange={(event) => changeStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
-        <button className="admin-primary" type="button" onClick={() => { setShowCreateForm((open) => !open); setActionError(''); setActionNotice(''); }}>{showCreateForm ? 'Cancel' : '+ Add Department'}</button>
+      <div className="admin-department-counts" aria-label={t('Department totals')}>
+        <DepartmentStat icon={Building2} label={t('Total')} value={(loading || error) && departments.length === 0 ? '—' : departments.length} />
+        <DepartmentStat icon={CheckCircle2} label={t('Active')} value={(loading || error) && departments.length === 0 ? '—' : activeDepartments} tone="active" />
+        <DepartmentStat icon={XCircle} label={t('Inactive')} value={(loading || error) && departments.length === 0 ? '—' : inactiveDepartments} tone="inactive" />
       </div>
 
-      {showCreateForm && <form className="admin-department-add" onSubmit={addDepartment}>
-        <label htmlFor="new-department-name">Department Name<input id="new-department-name" value={name} onChange={(event) => setName(event.target.value)} maxLength="80" placeholder="Enter department name" required /></label>
-        <label htmlFor="new-department-status">Status<select id="new-department-status" value={newStatus} onChange={(event) => setNewStatus(event.target.value)}><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
-        <button className="admin-primary" type="submit" disabled={saving || !name.trim()}>{saving ? 'Saving…' : 'Save Department'}</button>
-      </form>}
+      <div className="admin-department-toolbar">
+        <label className="admin-department-search"><Search size={16} /><input value={search} onChange={(event) => changeSearch(event.target.value)} placeholder={t('Search departments…')} aria-label={t('Search departments')} /></label>
+        <label className="admin-department-filter"><span>{t('Status')}</span><select value={statusFilter} onChange={(event) => changeStatusFilter(event.target.value)}><option value="all">{t('All statuses')}</option><option value="active">{t('Active')}</option><option value="inactive">{t('Inactive')}</option></select></label>
+      </div>
 
-      {error && <div className="admin-department-error" role="alert"><span>{error}</span><button className="admin-secondary" type="button" onClick={onRetry}>Retry</button></div>}
-      {actionError && <p className="admin-department-action-error" role="alert">{actionError}</p>}
-      {actionNotice && <p className="admin-department-action-success" role="status">{actionNotice}</p>}
-      {loading && departments.length > 0 && <p className="admin-department-refreshing" role="status"><span className="admin-spinner small" />Refreshing departments…</p>}
+      {actionError && <p className="admin-department-action-error" role="alert">{t(actionError)}</p>}
+      {actionNotice && <p className="admin-department-action-success" role="status">{t(actionNotice)}</p>}
+      {loading && departments.length > 0 && <p className="admin-department-refreshing" role="status"><span className="admin-spinner small" />{t('Refreshing departments…')}</p>}
 
       <div className="admin-department-table-scroll">
         <table className="admin-department-table">
-          <thead><tr><th>No.</th><th>Department Name</th><th>Status</th><th>Created Date</th><th>Updated Date</th><th>Actions</th></tr></thead>
+          <thead><tr><th>{t('No.')}</th><th>{t('Department Name')}</th><th>{t('Status')}</th><th>{t('Created Date')}</th><th>{t('Updated Date')}</th><th>{t('Actions')}</th></tr></thead>
           <tbody>
-            {loading && departments.length === 0 && <tr><td colSpan="6" className="admin-department-message"><span className="admin-spinner small" />Loading departments…</td></tr>}
-            {!loading && !error && departments.length === 0 && <tr><td colSpan="6" className="admin-department-message">No departments available. Use Add Department to create one.</td></tr>}
-            {!loading && !error && departments.length > 0 && filteredDepartments.length === 0 && <tr><td colSpan="6" className="admin-department-message">No departments match these filters.</td></tr>}
+            {loading && departments.length === 0 && <tr><td colSpan="6" className="admin-department-message"><span className="admin-spinner small" />{t('Loading departments…')}</td></tr>}
+            {!loading && error && <tr><td colSpan="6" className="admin-department-error-row" role="alert"><span>{t(error)}</span><button className="admin-secondary" type="button" onClick={onRetry}>{t('Retry')}</button></td></tr>}
+            {!loading && !error && departments.length === 0 && <tr><td colSpan="6" className="admin-department-message">{t('No departments available. Use Add Department to create one.')}</td></tr>}
+            {!loading && !error && departments.length > 0 && filteredDepartments.length === 0 && <tr><td colSpan="6" className="admin-department-message">{t('No departments match these filters.')}</td></tr>}
             {pageDepartments.map((department, index) => (
               <tr key={department.id}>
                 <td>{(currentPage - 1) * pageSize + index + 1}</td>
-                <td className="admin-department-name-cell">
-                  {editingId === department.id
-                    ? <form className="admin-department-edit" onSubmit={(event) => updateDepartment(event, department.id)}>
-                      <input value={editingName} onChange={(event) => setEditingName(event.target.value)} maxLength="80" aria-label={`Department name for ${department.name}`} required />
-                      <select value={editingStatus} onChange={(event) => setEditingStatus(event.target.value)} aria-label={`Status for ${department.name}`}><option value="active">Active</option><option value="inactive">Inactive</option></select>
-                      <button type="submit" className="admin-department-icon-action" aria-label={`Save ${department.name}`} disabled={saving}><Check size={16} /></button>
-                      <button type="button" className="admin-department-icon-action" aria-label="Cancel department edit" onClick={() => { setEditingId(''); setEditingName(''); }} disabled={saving}><X size={16} /></button>
-                    </form>
-                    : department.name}
-                </td>
-                <td><span className={`admin-department-status ${department.isActive ? 'active' : 'inactive'}`}>{department.isActive ? 'Active' : 'Inactive'}</span></td>
+                <td className="admin-department-name-cell">{department.name}</td>
+                <td><DepartmentStatusBadge isActive={department.isActive} /></td>
                 <td><time dateTime={department.createdAt}>{formatDate(department.createdAt)}</time></td>
                 <td><time dateTime={department.updatedAt}>{formatDate(department.updatedAt)}</time></td>
                 <td className="admin-department-action-cell">
-                  {editingId !== department.id && <div className="admin-department-actions">
-                    <button type="button" className="admin-secondary" onClick={() => { setEditingId(department.id); setEditingName(department.name); setEditingStatus(department.isActive ? 'active' : 'inactive'); setActionError(''); setActionNotice(''); }} disabled={Boolean(savingId)}>Edit</button>
-                    <button type="button" className="admin-secondary" onClick={() => toggleDepartment(department)} disabled={savingId === department.id || Boolean(saving)}>{savingId === department.id ? 'Saving…' : department.isActive ? 'Deactivate' : 'Activate'}</button>
-                    <button type="button" className="admin-secondary danger" onClick={() => deleteDepartment(department)} disabled={Boolean(savingId) || Boolean(saving) || Number(department.studentCount) > 0} title={Number(department.studentCount) > 0 ? `Cannot delete: ${department.studentCount} students are assigned. Deactivate instead.` : 'Delete department'}>Delete</button>
-                  </div>}
-                  {editingId !== department.id && Number(department.studentCount) > 0 && <small className="admin-department-delete-note">{department.studentCount} students use this department; deactivate it instead of deleting.</small>}
+                  <div className="admin-department-actions">
+                    <button type="button" className="admin-secondary" onClick={() => { setModalError(''); setDepartmentModal({ department }); }} disabled={Boolean(savingId) || saving}>{t('Edit')}</button>
+                    <button type="button" className="admin-secondary" onClick={() => toggleDepartment(department)} disabled={savingId === department.id || Boolean(saving)}>{savingId === department.id ? t('Saving…') : t(department.isActive ? 'Deactivate' : 'Activate')}</button>
+                    <button type="button" className="admin-secondary danger" onClick={() => deleteDepartment(department)} disabled={Boolean(savingId) || Boolean(saving) || Number(department.studentCount) > 0} title={t(Number(department.studentCount) > 0 ? 'Cannot delete: {count} students are assigned. Deactivate instead.' : 'Delete department', { count: department.studentCount })}>{t('Delete')}</button>
+                  </div>
+                  {Number(department.studentCount) > 0 && <small className="admin-department-delete-note">{t('{count} students use this department; deactivate it instead of deleting.', { count: department.studentCount })}</small>}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <footer className="admin-department-footer"><span>Showing <strong>{filteredDepartments.length ? (currentPage - 1) * pageSize + 1 : 0} to {Math.min(currentPage * pageSize, filteredDepartments.length)}</strong> of <strong>{filteredDepartments.length}</strong> departments</span><div><button type="button" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={currentPage <= 1 || loading}>Previous</button><span>Page {currentPage} of {pageCount}</span><button type="button" onClick={() => setPage((value) => Math.min(pageCount, value + 1))} disabled={currentPage >= pageCount || loading}>Next</button></div></footer>
+      <footer className="admin-department-footer"><span>{t('Showing')} <strong>{filteredDepartments.length ? (currentPage - 1) * pageSize + 1 : 0} {t('to')} {Math.min(currentPage * pageSize, filteredDepartments.length)}</strong> {t('of')} <strong>{filteredDepartments.length}</strong> {t('departments')}</span><div><button type="button" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={currentPage <= 1 || loading}>{t('Previous')}</button><span>{t('Page')} {currentPage} {t('of')} {pageCount}</span><button type="button" onClick={() => setPage((value) => Math.min(pageCount, value + 1))} disabled={currentPage >= pageCount || loading}>{t('Next')}</button></div></footer>
+      {departmentModal && <DepartmentModal
+        key={departmentModal.department?.id || 'new'}
+        department={departmentModal.department}
+        departments={departments}
+        error={modalError}
+        saving={saving}
+        onClose={() => { if (!saving) setDepartmentModal(null); }}
+        onSave={saveDepartment}
+      />}
     </section>
   );
 }
 
-function Select({ value, onChange, items, placeholder, disabled, includeAll = false, allowInactive = false, ...accessibility }) {
-  return <span className="admin-select-wrap"><select value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} {...accessibility}><option value="">{placeholder}</option>{items.map((item) => <option key={item.id} value={item.id} disabled={!allowInactive && item.isActive === false && String(item.id) !== String(value)}>{item.name}{item.isActive === false ? ' (Inactive)' : ''}</option>)}</select><ChevronDown size={15} /></span>;
+function DepartmentStat({ icon: Icon, label, value, tone = 'total' }) {
+  return <article className={`admin-department-stat ${tone}`}>
+    <span className="admin-department-stat-icon"><Icon size={18} /></span>
+    <span><small>{label}</small><strong>{Number.isFinite(value) ? value.toLocaleString() : value}</strong></span>
+  </article>;
 }
 
-function StudentModal({ modal, departments, regions, saving, onClose, onSave, onCreate, onError, onLoadStudent }) {
+function DepartmentStatusBadge({ isActive }) {
+  const { t } = useTranslation();
+  return <span className={`admin-department-status ${isActive ? 'active' : 'inactive'}`}>{t(isActive ? 'Active' : 'Inactive')}</span>;
+}
+
+function DepartmentModal({ department, departments, error, saving, onClose, onSave }) {
+  const { t } = useTranslation();
+  const [name, setName] = useState(department?.name || '');
+  const [status, setStatus] = useState(department ? (department.isActive ? 'active' : 'inactive') : 'active');
+  const [nameError, setNameError] = useState('');
+
+  useEffect(() => {
+    function closeOnEscape(event) {
+      if (event.key === 'Escape' && !saving) onClose();
+    }
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [onClose, saving]);
+
+  async function submit(event) {
+    event.preventDefault();
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setNameError('Department name is required.');
+      return;
+    }
+    if (departments.some((item) => (
+      item.id !== department?.id
+      && item.name.trim().toLocaleLowerCase() === trimmedName.toLocaleLowerCase()
+    ))) {
+      setNameError('A department with this name already exists.');
+      return;
+    }
+    setNameError('');
+    await onSave({ id: department?.id, name: trimmedName, isActive: status === 'active' });
+  }
+
+  return <div className="admin-modal-backdrop">
+    <section className="admin-modal admin-department-modal" role="dialog" aria-modal="true" aria-labelledby="department-modal-title">
+      <header>
+        <div><small>{t('DEPARTMENT')}</small><h2 id="department-modal-title">{t(department ? 'Edit Department' : 'Add Department')}</h2></div>
+        <button className="admin-close" type="button" aria-label={t('Close dialog')} onClick={onClose} disabled={saving}><X size={18} /></button>
+      </header>
+      <form className="admin-department-modal-form" onSubmit={submit}>
+        <label htmlFor="department-name">{t('Department Name')}<input id="department-name" autoFocus value={name} onChange={(event) => { setName(event.target.value); setNameError(''); }} maxLength="80" placeholder={t('Enter department name')} required aria-invalid={Boolean(nameError)} aria-describedby={nameError ? 'department-name-error' : undefined} /></label>
+        {nameError && <small id="department-name-error" className="admin-edit-field-error" role="alert">{t(nameError)}</small>}
+        <label htmlFor="department-status">{t('Status')}<select id="department-status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="active">{t('Active')}</option><option value="inactive">{t('Inactive')}</option></select></label>
+        {error && <p className="admin-form-error" role="alert">{t(error)}</p>}
+        <div className="admin-modal-actions"><button type="button" className="admin-secondary" onClick={onClose} disabled={saving}>{t('Cancel')}</button><button type="submit" className="admin-primary" disabled={saving || !name.trim()}>{saving ? t('Saving…') : t('Save')}</button></div>
+      </form>
+    </section>
+  </div>;
+}
+
+function Select({ value, onChange, items, placeholder, disabled, includeAll = false, allowInactive = false, ...accessibility }) {
+  const { t } = useTranslation();
+  return <span className="admin-select-wrap"><select value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} {...accessibility}><option value="">{t(placeholder)}</option>{items.map((item) => <option key={item.id} value={item.id} disabled={!allowInactive && item.isActive === false && String(item.id) !== String(value)}>{item.name}{item.isActive === false ? ` (${t('Inactive')})` : ''}</option>)}</select><ChevronDown size={15} /></span>;
+}
+
+function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, onLoadStudent }) {
+  const { t, language } = useTranslation();
   const { type } = modal;
   const student = modal.student || {};
   const dialogRef = useRef(null);
@@ -937,21 +961,19 @@ function StudentModal({ modal, departments, regions, saving, onClose, onSave, on
     firstName: student.firstName || '',
     lastName: student.lastName || '',
     phoneNumber: student.phoneNumber || '',
+    age: student.age == null ? '' : String(student.age),
+    yearLevel: student.yearLevel || '',
     departmentId: String(student.departmentId || student.department?.id || ''),
-    regionId: String(student.regionId || student.region?.id || ''),
-    zoneId: String(student.zoneId || student.zone?.id || ''),
-    woredaId: String(student.woredaId || student.woreda?.id || ''),
-    regionName: '',
-    zoneName: '',
-    woredaName: '',
+    regionName: student.regionName || student.region?.name || '',
+    zoneName: student.zoneName || student.zone?.name || '',
+    woredaName: student.woredaName || student.woreda?.name || '',
     password: '',
     registrationStatus: student.registrationStatus || 'Pending',
   });
-  const [zones, setZones] = useState([]);
-  const [woredas, setWoredas] = useState([]);
-  const [loadingZones, setLoadingZones] = useState(false);
-  const [loadingWoredas, setLoadingWoredas] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
+  const submittingRef = useRef(false);
+  const departmentOptional = DEPARTMENT_OPTIONAL_YEAR_LEVELS.includes(values.yearLevel);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -992,90 +1014,103 @@ function StudentModal({ modal, departments, regions, saving, onClose, onSave, on
     };
   }, []);
 
-  useEffect(() => {
-    if (!values.regionId) { setZones([]); return undefined; }
-    const controller = new AbortController();
-    setLoadingZones(true);
-    api.zones(values.regionId, controller.signal).then(setZones).catch((error) => { if (error.name !== 'AbortError') onError(error); }).finally(() => { if (!controller.signal.aborted) setLoadingZones(false); });
-    return () => controller.abort();
-  }, [values.regionId]);
-
-  useEffect(() => {
-    if (!values.zoneId) { setWoredas([]); return undefined; }
-    const controller = new AbortController();
-    setLoadingWoredas(true);
-    api.woredas(values.zoneId, controller.signal).then(setWoredas).catch((error) => { if (error.name !== 'AbortError') onError(error); }).finally(() => { if (!controller.signal.aborted) setLoadingWoredas(false); });
-    return () => controller.abort();
-  }, [values.zoneId]);
-
   function update(name, value) {
-    setValues((current) => ({ ...current, [name]: value, ...(name === 'regionId' ? { zoneId: '', woredaId: '' } : {}), ...(name === 'zoneId' ? { woredaId: '' } : {}) }));
+    setValues((current) => ({
+      ...current,
+      [name]: value,
+      ...(name === 'yearLevel' && DEPARTMENT_OPTIONAL_YEAR_LEVELS.includes(value) ? { departmentId: '' } : {}),
+    }));
+    setFieldErrors((current) => ({ ...current, [name]: undefined }));
+    if (name === 'yearLevel' && DEPARTMENT_OPTIONAL_YEAR_LEVELS.includes(value)) {
+      setFieldErrors((current) => ({ ...current, departmentId: undefined }));
+    }
+    setFormError('');
   }
 
-  function submit(event) {
+  function showRequiredLocationError(field, label) {
+    return (event) => {
+      event.preventDefault();
+      setFieldErrors((current) => ({ ...current, [field]: `${label} is required.` }));
+    };
+  }
+
+  async function submit(event) {
     event.preventDefault();
-    const message = validateStudent(type === 'create'
-      ? { ...values, regionId: values.regionName, zoneId: values.zoneName, woredaId: values.woredaName }
-      : values);
-    if (message) { setFormError(message); return; }
-    if (type === 'create' && (values.password.length < 4 || values.password.length > 8)) {
-      setFormError('Password must be 4 to 8 characters.');
+    if (submittingRef.current || saving) return;
+    setFieldErrors({});
+    setFormError('');
+    const errors = validateStudentFields(values, type === 'create');
+    if (Object.keys(errors).length) {
+      setFieldErrors(errors);
       return;
     }
-    if (!departments.some((item) => String(item.id) === values.departmentId)
-      || (type !== 'create' && (
-        !regions.some((item) => String(item.id) === values.regionId)
-        || !zones.some((item) => String(item.id) === values.zoneId)
-        || !woredas.some((item) => String(item.id) === values.woredaId)
-      ))) {
-      setFormError('Select a valid department, region, zone, and woreda.');
+    if (values.departmentId && !departments.some((item) => String(item.id) === values.departmentId)) {
+      setFieldErrors({ departmentId: 'Choose a valid department.' });
       return;
     }
-    if (type === 'create') onCreate(values);
-    else onSave(student.id, values);
+    if (DEPARTMENT_REQUIRED_YEAR_LEVELS.includes(values.yearLevel) && !values.departmentId) {
+      setFieldErrors({ departmentId: 'Select a department.' });
+      return;
+    }
+
+    const submittedValues = {
+      ...values,
+      departmentId: values.departmentId || null,
+      regionName: values.regionName.trim(),
+      zoneName: values.zoneName.trim(),
+      woredaName: values.woredaName.trim(),
+    };
+    submittingRef.current = true;
+    try {
+      const error = type === 'create'
+        ? await onCreate(submittedValues)
+        : await onSave(student.id, submittedValues);
+      if (error?.details?.fieldErrors) setFieldErrors(error.details.fieldErrors);
+      else if (error) setFormError(error.message || 'Unable to save the student record.');
+    } finally {
+      submittingRef.current = false;
+    }
   }
 
-  return <div className="admin-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}><section ref={dialogRef} className="admin-modal" role="dialog" tabIndex="-1" aria-modal="true" aria-labelledby="admin-modal-title"><header><div><small>STUDENT RECORD</small><h2 id="admin-modal-title">{type === 'view' ? 'View Student' : type === 'create' ? 'Add Student' : 'Edit Student'}</h2></div><button className="admin-close" onClick={onClose} aria-label="Close dialog" disabled={saving}><X size={19} /></button></header>
+  return <div className="admin-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}>  <section ref={dialogRef} className="admin-modal" role="dialog" tabIndex="-1" aria-modal="true" aria-labelledby="admin-modal-title"><header><div><small>{t('STUDENT RECORD')}</small><h2 id="admin-modal-title">{t(type === 'view' ? 'Student Information' : type === 'create' ? 'Add Student' : 'Edit Student')}</h2></div><button className="admin-close" onClick={onClose} aria-label={t('Close dialog')} disabled={saving}><X size={19} /></button></header>
     {type === 'view'
       ? modal.loading
-        ? <p className="admin-student-detail-state"><span className="admin-spinner small" />Loading student record…</p>
+        ? <p className="admin-student-detail-state"><span className="admin-spinner small" />{t('Loading student record…')}</p>
         : modal.error
-          ? <div className="admin-student-detail-state" role="alert"><span>{modal.error}</span><button type="button" className="admin-secondary" onClick={() => onLoadStudent(modal.studentId)}>Retry</button></div>
+          ? <div className="admin-student-detail-state" role="alert"><span>{t(modal.error)}</span><button type="button" className="admin-secondary" onClick={() => onLoadStudent(modal.studentId)}>{t('Retry')}</button></div>
           : <div className="admin-detail-grid">
             <Detail label="First Name" value={student.firstName} />
             <Detail label="Last Name" value={student.lastName} />
+            <Detail label="Age" value={student.age} />
             <Detail label="Phone Number" value={student.phoneNumber} />
+            <Detail label="Year Level" value={student.yearLevel ? t(student.yearLevel) : ''} />
             <Detail label="Department" value={departmentName(student)} />
             <Detail label="Region" value={studentField(student, 'region')} />
             <Detail label="Zone" value={studentField(student, 'zone')} />
             <Detail label="Woreda" value={studentField(student, 'woreda')} />
-            <Detail label="Registration Date" value={formatStudentDate(student.registrationDate)} />
-            <Detail label="Status" value={String(student.registrationStatus || 'Pending').replaceAll('_', ' ')} />
-            <Detail label="Account Status" value={student.isActive === false ? 'Inactive' : 'Active'} />
+            <Detail label="Account Status" value={t(student.isActive === false ? 'Inactive' : 'Active')} />
+            <Detail label="Registration Date" value={student.registrationDate ? formatStudentDate(student.registrationDate, language === 'am' ? 'am-ET' : 'en-US') || t('Date unavailable') : null} />
           </div>
-      : <form className="admin-edit-form" onSubmit={submit}>
-      <label>First Name<input value={values.firstName} onChange={(event) => update('firstName', event.target.value)} maxLength="80" required /></label>
-      <label>Last Name<input value={values.lastName} onChange={(event) => update('lastName', event.target.value)} maxLength="80" required /></label>
-      <label>Phone Number<input value={values.phoneNumber} onChange={(event) => update('phoneNumber', event.target.value)} type="tel" maxLength="30" required /></label>
-      <label>Department<Select value={values.departmentId} onChange={(value) => update('departmentId', value)} items={departments} placeholder="Select Department" /></label>
-      {type === 'create' ? <>
-        <label>Region<input value={values.regionName} onChange={(event) => update('regionName', event.target.value)} maxLength="80" required /></label>
-        <label>Zone<input value={values.zoneName} onChange={(event) => update('zoneName', event.target.value)} maxLength="80" required /></label>
-        <label>Woreda<input value={values.woredaName} onChange={(event) => update('woredaName', event.target.value)} maxLength="80" required /></label>
-        <label>Password<input type="password" autoComplete="new-password" value={values.password} onChange={(event) => update('password', event.target.value)} minLength="4" maxLength="8" required /><small>Choose 4 to 8 characters.</small></label>
-      </> : <>
-        <label>Region<Select value={values.regionId} onChange={(value) => update('regionId', value)} items={regions} placeholder="Select Region" /></label>
-        <label>Zone<Select value={values.zoneId} onChange={(value) => update('zoneId', value)} items={zones} placeholder={!values.regionId ? 'Select Region first' : loadingZones ? 'Loading zones...' : 'Select Zone'} disabled={!values.regionId || loadingZones} /></label>
-        <label>Woreda<Select value={values.woredaId} onChange={(value) => update('woredaId', value)} items={woredas} placeholder={!values.zoneId ? 'Select Zone first' : loadingWoredas ? 'Loading woredas...' : 'Select Woreda'} disabled={!values.zoneId || loadingWoredas} /></label>
-        <label>Registration Status<select value={values.registrationStatus} onChange={(event) => update('registrationStatus', event.target.value)}><option>Active</option><option>Registered</option><option>Pending</option><option>Not Registered</option></select></label>
-      </>}
-      {formError && <p className="admin-form-error" role="alert">{formError}</p>}
-      <div className="admin-modal-actions"><button type="button" className="admin-secondary" onClick={onClose} disabled={saving}>Cancel</button><button type="submit" className="admin-primary" disabled={saving || (type !== 'create' && (loadingZones || loadingWoredas))}><Check size={16} />{saving ? 'Saving...' : type === 'create' ? 'Create Student' : 'Save Changes'}</button></div>
+      : <form className="admin-edit-form" noValidate onSubmit={submit}>
+      <label>{t('First Name')}<input value={values.firstName} onChange={(event) => update('firstName', event.target.value)} maxLength="80" required />{fieldErrors.firstName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.firstName)}</small>}</label>
+      <label>{t('Last Name')}<input value={values.lastName} onChange={(event) => update('lastName', event.target.value)} maxLength="80" required />{fieldErrors.lastName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.lastName)}</small>}</label>
+      <label>{t('Phone Number')}<input value={values.phoneNumber} onChange={(event) => update('phoneNumber', event.target.value)} type="tel" maxLength="30" required />{fieldErrors.phoneNumber && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.phoneNumber)}</small>}</label>
+      {type === 'create' && <label>{t('Age')}<input type="number" min="15" max="80" step="1" value={values.age} onChange={(event) => update('age', event.target.value)} aria-invalid={Boolean(fieldErrors.age)} required />{fieldErrors.age && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.age)}</small>}</label>}
+      {type === 'create' && <label>{t('Year Level')}<select value={values.yearLevel} onChange={(event) => update('yearLevel', event.target.value)} aria-invalid={Boolean(fieldErrors.yearLevel)} required><option value="">{t('Select Year Level')}</option>{YEAR_LEVELS.map((level) => <option key={level} value={level}>{t(level)}</option>)}</select>{fieldErrors.yearLevel && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.yearLevel)}</small>}</label>}
+      <label>{t('Department')}<Select value={values.departmentId} onChange={(value) => update('departmentId', value)} items={departments} placeholder="Select Department" disabled={type === 'create' && departmentOptional} aria-invalid={Boolean(fieldErrors.departmentId)} />{fieldErrors.departmentId && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.departmentId)}</small>}</label>
+      <label>{t('Region')}<input value={values.regionName} onChange={(event) => update('regionName', event.target.value)} onInvalid={showRequiredLocationError('regionName', 'Region')} maxLength="100" required aria-invalid={Boolean(fieldErrors.regionName)} />{fieldErrors.regionName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.regionName)}</small>}</label>
+      <label>{t('Zone')}<input value={values.zoneName} onChange={(event) => update('zoneName', event.target.value)} onInvalid={showRequiredLocationError('zoneName', 'Zone')} maxLength="100" required aria-invalid={Boolean(fieldErrors.zoneName)} />{fieldErrors.zoneName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.zoneName)}</small>}</label>
+      <label>{t('Woreda')}<input value={values.woredaName} onChange={(event) => update('woredaName', event.target.value)} onInvalid={showRequiredLocationError('woredaName', 'Woreda')} maxLength="100" required aria-invalid={Boolean(fieldErrors.woredaName)} />{fieldErrors.woredaName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.woredaName)}</small>}</label>
+      {type === 'create' && <label>{t('Password')}<input type="password" autoComplete="new-password" value={values.password} onChange={(event) => update('password', event.target.value)} minLength="12" maxLength="72" required />{fieldErrors.password && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.password)}</small>}</label>}
+      {type !== 'create' && <label>{t('Registration Status')}<select value={values.registrationStatus} onChange={(event) => update('registrationStatus', event.target.value)}><option value="Active">{t('Active')}</option><option value="Registered">{t('Registered')}</option><option value="Pending">{t('Pending')}</option><option value="Not Registered">{t('Not Registered')}</option></select>{fieldErrors.registrationStatus && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.registrationStatus)}</small>}</label>}
+      {formError && <p className="admin-form-error" role="alert">{t(formError)}</p>}
+      <div className="admin-modal-actions"><button type="button" className="admin-secondary" onClick={onClose} disabled={saving}>{t('Cancel')}</button><button type="submit" className="admin-primary" disabled={saving}><Check size={16} />{saving ? t('Saving...') : type === 'create' ? t('Create Student') : t('Save Changes')}</button></div>
     </form>}
-    {type === 'view' && <footer className="admin-modal-actions"><button className="admin-secondary" onClick={onClose}>Close</button></footer>}
+    {type === 'view' && <footer className="admin-modal-actions"><button className="admin-secondary" onClick={onClose}>{t('Close')}</button></footer>}
   </section></div>;
 }
 
 function Detail({ label, value }) {
-  return <div><span>{label}</span><strong>{value ?? '-'}</strong></div>;
+  const { t } = useTranslation();
+  return <div><span>{t(label)}</span><strong>{value == null || value === '' ? t('Not provided') : value}</strong></div>;
 }

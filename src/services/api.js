@@ -1,13 +1,23 @@
+import { translateText } from '../i18n/TranslationProvider.jsx';
+
 const API_BASE_URL = import.meta.env.DEV
   ? ''
   : (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
 export class ApiError extends Error {
   constructor(message, status, details) {
-    super(message);
+    super(translateText(message));
     this.name = 'ApiError';
     this.status = status;
-    this.details = details;
+    this.details = details?.fieldErrors
+      ? {
+        ...details,
+        fieldErrors: Object.fromEntries(Object.entries(details.fieldErrors).map(([field, value]) => [
+          field,
+          Array.isArray(value) ? value.map((message) => translateText(message)) : translateText(value),
+        ])),
+      }
+      : details;
   }
 }
 
@@ -166,6 +176,10 @@ export const api = {
     return request('/api/student/profile', { signal });
   },
 
+  async studentInformation(signal) {
+    return request('/api/student/information', { signal });
+  },
+
   async studentRegions(signal) {
     const payload = await request('/api/student/locations/regions', { signal });
     return getCollection(payload, 'items');
@@ -208,15 +222,6 @@ export const api = {
   async departments(signal) {
     const payload = await request('/api/admin/departments', { signal });
     return getCollection(payload, 'items');
-  },
-
-  async contactMessages({ page = 1, pageSize = 20, signal } = {}) {
-    const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
-    const payload = await request(`/api/admin/contact-messages?${query}`, { signal });
-    return {
-      items: getCollection(payload, 'items'),
-      total: Number.isFinite(Number(payload?.total)) ? Number(payload.total) : 0,
-    };
   },
 
   async createDepartment(name, isActive = true) {
@@ -263,6 +268,13 @@ export const api = {
     return request('/api/admin/settings/profile', { signal });
   },
 
+  async changeAdminUsername(values) {
+    return request('/api/admin/settings/username', {
+      method: 'PUT',
+      body: JSON.stringify(values),
+    });
+  },
+
   async updateAdminProfile(values) {
     return request('/api/admin/settings/profile', {
       method: 'PUT',
@@ -272,6 +284,21 @@ export const api = {
 
   async changeAdminPassword(values) {
     return request('/api/auth/admin/password', {
+      method: 'PUT',
+      body: JSON.stringify(values),
+    });
+  },
+
+  async systemStatus(signal) {
+    return request('/api/system/status', { signal });
+  },
+
+  async adminSystemStatus(signal) {
+    return request('/api/admin/settings/system-status', { signal });
+  },
+
+  async updateAdminSystemStatus(values) {
+    return request('/api/admin/settings/system-status', {
       method: 'PUT',
       body: JSON.stringify(values),
     });
@@ -343,7 +370,7 @@ export const api = {
     return getCollection(payload, 'items');
   },
 
-  async students({ departmentId = '', search = '', page = 1, pageSize = 8, sortBy = 'registrationDate', sortOrder = 'desc', signal } = {}) {
+  async students({ departmentId = '', yearLevel = '', search = '', page = 1, pageSize = 8, sortBy = 'registrationDate', sortOrder = 'desc', signal } = {}) {
     const query = new URLSearchParams({
       page: String(page),
       pageSize: String(pageSize),
@@ -351,6 +378,7 @@ export const api = {
       sortOrder,
     });
     if (departmentId) query.set('departmentId', departmentId);
+    if (yearLevel) query.set('yearLevel', yearLevel);
     if (search.trim()) query.set('search', search.trim());
 
     const payload = await request(`/api/admin/students?${query}`, { signal });
@@ -362,7 +390,7 @@ export const api = {
     };
   },
 
-  async allStudents({ departmentId = '', search = '', sortBy = 'registrationDate', sortOrder = 'desc' } = {}) {
+  async allStudents({ departmentId = '', yearLevel = '', search = '', sortBy = 'registrationDate', sortOrder = 'desc' } = {}) {
     const pageSize = 200;
     let page = 1;
     let total = Infinity;
@@ -370,7 +398,7 @@ export const api = {
     const seenIds = new Set();
 
     while (students.length < total && page <= Math.ceil(total)) {
-      const result = await api.students({ departmentId, search, sortBy, sortOrder, page, pageSize });
+      const result = await api.students({ departmentId, yearLevel, search, sortBy, sortOrder, page, pageSize });
       if (result.items.length === 0) break;
       const newItems = result.items.filter((student) => {
         if (student.id == null || seenIds.has(String(student.id))) return false;
@@ -385,7 +413,10 @@ export const api = {
       page += 1;
     }
     if (Number.isFinite(total) && students.length < total) {
-      throw new ApiError(`Student export was incomplete: received ${students.length} of ${total} records.`, 500);
+      const message = translateText('Student export was incomplete: received {received} of {total} records.')
+        .replace('{received}', String(students.length))
+        .replace('{total}', String(total));
+      throw new ApiError(message, 500);
     }
     return students;
   },

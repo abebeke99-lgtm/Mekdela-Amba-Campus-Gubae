@@ -1,59 +1,64 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { HttpError } from '../errors.js';
-import { requireRole } from '../sessions.js';
 import {
   contactMessageSchema,
-  contactMessagesQuerySchema,
   validate,
 } from '../validation.js';
 import { routeDatabase } from '../services/apiHelpers.js';
+import { sendContactEmail } from '../services/contactMailer.js';
 
-const router = Router();
-const requireAdmin = requireRole('admin');
-const contactLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    error: 'Too many contact submissions. Try again later.',
-    message: 'Too many contact submissions. Try again later.',
-  },
-});
-
-router.post('/contact/messages', contactLimiter, async (request, response) => {
-  const input = validate(contactMessageSchema, request.body);
-  if (input.website) throw new HttpError(400, 'We could not process this submission.');
-
-  const result = await routeDatabase().query(
-    `INSERT INTO contact_messages (full_name, email, message)
-     VALUES ($1, $2, $3)
-     RETURNING id, submitted_at AS "submittedAt"`,
-    [input.fullName, input.email, input.message],
-  );
-  response.status(201).json({
-    item: result.rows[0],
-    message: 'Your message was recorded for administrator review. It has not been emailed.',
+export function createContactRouter({
+  getDatabase = routeDatabase,
+  sendEmail = sendContactEmail,
+  logEmailError = (error, messageId) => console.error('Contact email delivery failed after the message was saved.', {
+    contactMessageId: messageId,
+    error: error?.message || String(error),
+  }),
+} = {}) {
+  const router = Router();
+  const contactLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+      error: 'Too many contact submissions. Try again later.',
+      message: 'Too many contact submissions. Try again later.',
+    },
   });
-});
 
-router.get('/admin/contact-messages', requireAdmin, async (request, response) => {
-  const { page, pageSize } = validate(contactMessagesQuerySchema, request.query);
-  const offset = (page - 1) * pageSize;
-  const database = routeDatabase();
-  const [count, messages] = await Promise.all([
-    database.query('SELECT count(*)::int AS total FROM contact_messages'),
-    database.query(
-      `SELECT id, full_name AS "fullName", email, message,
-              submitted_at AS "submittedAt"
-       FROM contact_messages
-       ORDER BY submitted_at DESC, id DESC
-       LIMIT $1 OFFSET $2`,
-      [pageSize, offset],
-    ),
-  ]);
-  response.json({ items: messages.rows, total: count.rows[0].total, page, pageSize });
-});
+  router.post('/contact/messages', contactLimiter, async (request, response) => {
+    const input = validate(contactMessageSchema, request.body);
+    if (input.website) throw new HttpError(400, 'We could not process this submission.');
 
-export default router;
+    const result = await getDatabase().query(
+      `INSERT INTO contact_messages (full_name, email, message)
+       VALUES ($1, $2, $3)
+       RETURNING id, submitted_at AS "submittedAt"`,
+      [input.fullName, input.email, input.message],
+    );
+    const item = result.rows[0];
+    if (!item) throw new Error('Contact message insert did not return a saved record.');
+
+    let emailSent = false;
+    try {
+      await sendEmail(input);
+      emailSent = true;
+    } catch (error) {
+      logEmailError(error, item.id);
+    }
+
+    response.status(201).json({
+      item,
+      emailSent,
+      message: emailSent
+        ? 'Your message was sent successfully.'
+        : 'Your message was saved, but email delivery could not be completed.',
+    });
+  });
+
+  return router;
+}
+
+export default createContactRouter();

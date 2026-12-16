@@ -45,8 +45,10 @@ export function studentRecord(row) {
     lastName: row.last_name,
     phoneNumber: row.phone_number,
     email: row.email,
+    age: row.age,
+    yearLevel: row.year_level,
     departmentId: row.department_id,
-    department: { id: row.department_id, name: row.department_name },
+    department: row.department_id ? { id: row.department_id, name: row.department_name } : null,
     departmentName: row.department_name,
     regionId: row.region_id,
     region: { id: row.region_id, name: row.region_name },
@@ -67,13 +69,14 @@ export function studentRecord(row) {
 export async function findStudent(database, studentId) {
   const result = await database.query(
     `SELECT s.id, s.username, s.first_name, s.last_name, s.phone_number, s.email, s.is_active,
+            s.age, s.year_level,
             s.department_id, d.name AS department_name,
             s.region_id, r.name AS region_name,
             s.zone_id, z.name AS zone_name,
             s.woreda_id, w.name AS woreda_name,
             s.registration_status, s.created_at, s.updated_at
      FROM students s
-     JOIN departments d ON d.id = s.department_id
+     LEFT JOIN departments d ON d.id = s.department_id
      JOIN regions r ON r.id = s.region_id
      JOIN zones z ON z.id = s.zone_id
      JOIN woredas w ON w.id = s.woreda_id

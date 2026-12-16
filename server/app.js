@@ -10,6 +10,7 @@ import referenceRoutes from './routes/reference.js';
 import contactRoutes from './routes/contact.js';
 import adminRoutes from './routes/admin.js';
 import studentRoutes from './routes/student.js';
+import { systemAvailabilityMiddleware } from './systemAvailability.js';
 
 const app = express();
 const defaultOrigins = process.env.NODE_ENV === 'production'
@@ -57,6 +58,7 @@ app.use('/api', function enforceBrowserOrigin(request, _response, next) {
   return next();
 });
 app.use('/api', sessionMiddleware(pool));
+app.use('/api', systemAvailabilityMiddleware(pool));
 
 app.use('/api', authRoutes);
 app.use('/api', referenceRoutes);

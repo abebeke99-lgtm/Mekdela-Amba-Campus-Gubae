@@ -3,12 +3,13 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  GraduationCap,
 } from 'lucide-react';
 import PasswordField from './components/PasswordField.jsx';
 import campusStudentsIllustration from './assets/campus-students.svg';
 import { api } from './services/api.js';
 import { subscribeToDepartmentUpdates } from './services/departmentEvents.js';
+import { passwordLengthError } from './utils/passwordValidation.js';
+import { useTranslation } from './i18n/TranslationProvider.jsx';
 import './account-pages.css';
 
 function dashboardPath(role) {
@@ -18,6 +19,7 @@ function dashboardPath(role) {
 }
 
 export function LoginPage() {
+  const { t } = useTranslation();
   const [checkingSession, setCheckingSession] = useState(true);
   const [identifier, setIdentifier] = useState('');
   const [passwordShown, setPasswordShown] = useState(false);
@@ -67,29 +69,32 @@ export function LoginPage() {
 
   if (checkingSession) {
     return (
-      <main className="account-page">
-        <div className="account-loading"><span className="loader" />Checking your session</div>
-      </main>
+      <div className="account-layout">
+        <main className="account-page">
+          <div className="account-loading"><span className="loader" />{t('Checking your session')}</div>
+        </main>
+      </div>
     );
   }
 
   return (
-    <main className="account-page account-page-login">
-      <div className="account-login-layout">
+    <div className="account-layout">
+      <main className="account-page account-page-login">
+        <div className="account-login-layout">
         <section className="account-card account-login-card" aria-labelledby="login-title">
           <div className="account-heading">
-            <h1 id="login-title">Sign in</h1>
+            <h1 id="login-title">{t('Sign in')}</h1>
           </div>
           {registered && (
             <div className="account-notice account-notice-success" role="status">
               <CheckCircle2 size={18} />
-              <span>Registration complete. Sign in with your first name and password.</span>
+              <span>{t('Registration complete. Sign in with your first name and password.')}</span>
             </div>
           )}
-          {error && <div className="account-notice account-notice-error" role="alert">{error}</div>}
+          {error && <div className="account-notice account-notice-error" role="alert">{t(error)}</div>}
           <form className="account-form" onSubmit={submit}>
             <label>
-              <span>Username or First Name</span>
+              <span>{t('Username or First Name')}</span>
               <input
                 autoComplete="username"
                 name="identifier"
@@ -100,7 +105,7 @@ export function LoginPage() {
               />
             </label>
             <label>
-              <span>Password</span>
+              <span>{t('Password')}</span>
               <PasswordField
                 name="password"
                 label="password"
@@ -111,11 +116,11 @@ export function LoginPage() {
               />
             </label>
             <button className="account-submit" type="submit" disabled={submitting}>
-              {submitting ? 'Signing in…' : 'Sign in'} <ArrowRight size={17} />
+              {submitting ? t('Signing in…') : t('Sign in')} <ArrowRight size={17} />
             </button>
           </form>
-          <p className="account-switch">New student? <a href="/register">Register here</a></p>
-          <a className="account-back-link" href="/"><ArrowLeft size={16} /> Back to Home</a>
+          <p className="account-switch">{t('New student?')} <a href="/register">{t('Register here')}</a></p>
+          <a className="account-back-link" href="/"><ArrowLeft size={16} /> {t('Back to Home')}</a>
         </section>
         <div className="account-login-illustration">
           <img
@@ -123,17 +128,19 @@ export function LoginPage() {
             alt="Students standing together in front of a campus building."
           />
         </div>
-      </div>
-    </main>
+        </div>
+      </main>
+    </div>
   );
 }
 
-function SelectField({ label, name, value, options, onChange, disabled, placeholder = 'Select an option' }) {
+function SelectField({ label, name, value, options, onChange, disabled, required = true, invalid = false, placeholder = 'Select an option' }) {
+  const { t } = useTranslation();
   return (
     <label>
-      <span>{label}</span>
-      <select name={name} value={value} onChange={onChange} required disabled={disabled}>
-        <option value="">{placeholder}</option>
+      <span>{t(label)}</span>
+      <select name={name} value={value} onChange={onChange} required={required} disabled={disabled} aria-invalid={invalid}>
+        <option value="">{t(placeholder)}</option>
         {options.map((option) => (
           <option key={option.id} value={option.id}>{option.name}</option>
         ))}
@@ -143,18 +150,21 @@ function SelectField({ label, name, value, options, onChange, disabled, placehol
 }
 
 function ReferenceError({ message, onRetry }) {
+  const { t } = useTranslation();
   return (
     <div className="account-reference-error" role="alert">
-      <span>{message}</span>
-      <button type="button" onClick={onRetry}>Retry</button>
+      <span>{t(message)}</span>
+      <button type="button" onClick={onRetry}>{t('Retry')}</button>
     </div>
   );
 }
 
 export function RegistrationPage() {
+  const { t } = useTranslation();
   const [departments, setDepartments] = useState([]);
   const [departmentError, setDepartmentError] = useState('');
   const [departmentId, setDepartmentId] = useState('');
+  const [yearLevel, setYearLevel] = useState('');
   const [loadingDepartments, setLoadingDepartments] = useState(true);
   const [referenceRetry, setReferenceRetry] = useState(0);
   const [submitting, setSubmitting] = useState(false);
@@ -200,13 +210,36 @@ export function RegistrationPage() {
     setFieldErrors({});
     const values = Object.fromEntries(new FormData(event.currentTarget).entries());
     const nextErrors = {};
+    const firstName = String(values.firstName || '').trim();
+    const lastName = String(values.lastName || '').trim();
     const phoneNumber = String(values.phoneNumber || '').trim();
     const phoneDigits = phoneNumber.replace(/\D/g, '');
+    const ageValue = String(values.age || '').trim();
+    const parsedAge = Number(ageValue);
+    const departmentRequired = !['Remedial', '12th Grade'].includes(yearLevel);
+    if (!firstName) nextErrors.firstName = 'First name is required.';
+    if (!lastName) nextErrors.lastName = 'Last name is required.';
     if (!/^\+?[0-9().\-\s]{7,30}$/.test(phoneNumber) || phoneDigits.length < 7 || phoneDigits.length > 15) {
       nextErrors.phoneNumber = 'Enter a phone number containing 7 to 15 digits.';
     }
-    if (String(values.password || '').length < 4 || String(values.password || '').length > 8) {
-      nextErrors.password = 'Password must be 4 to 8 characters.';
+    if (!ageValue) nextErrors.age = 'Age is required.';
+    else if (!Number.isInteger(parsedAge) || parsedAge < 15 || parsedAge > 80) {
+      nextErrors.age = 'Age must be a whole number from 15 to 80.';
+    }
+    if (!['Remedial', '12th Grade', '1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'].includes(yearLevel)) {
+      nextErrors.yearLevel = 'Select a year level.';
+    }
+    if (departmentRequired && !departmentId) nextErrors.departmentId = 'Select a department.';
+    const passwordError = passwordLengthError(String(values.password || ''));
+    if (passwordError) nextErrors.password = passwordError;
+    for (const [field, label] of [
+      ['regionName', 'Region'],
+      ['zoneName', 'Zone'],
+      ['woredaName', 'Woreda'],
+    ]) {
+      const location = String(values[field] || '').trim();
+      if (!location) nextErrors[field] = `${label} is required.`;
+      else if (location.length > 100) nextErrors[field] = `${label} must be 100 characters or fewer.`;
     }
     if (Object.keys(nextErrors).length) {
       setFieldErrors(nextErrors);
@@ -215,7 +248,18 @@ export function RegistrationPage() {
 
     setSubmitting(true);
     try {
-      await api.registerStudent(values);
+      await api.registerStudent({
+        ...values,
+        firstName,
+        lastName,
+        phoneNumber,
+        age: parsedAge,
+        yearLevel,
+        departmentId: departmentRequired ? departmentId : null,
+        regionName: String(values.regionName || '').trim(),
+        zoneName: String(values.zoneName || '').trim(),
+        woredaName: String(values.woredaName || '').trim(),
+      });
       window.location.replace('/login?registered=1');
     } catch (requestError) {
       setError(requestError.message || 'Unable to complete registration. Please try again.');
@@ -226,81 +270,136 @@ export function RegistrationPage() {
   }
 
   return (
-    <main className="account-page account-page-registration">
-      <section className="account-card account-card-registration" aria-labelledby="register-title">
-        <a className="account-brand account-registration-brand" href="/" aria-label="Mekdela Amba Campus Gubae home">
-          <span className="account-brand-icon"><GraduationCap size={27} /></span>
-          <span><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>Student Registration System</small></span>
-        </a>
+    <div className="account-layout">
+      <main className="account-page account-page-registration">
+        <section className="account-card account-card-registration" aria-labelledby="register-title">
         <div className="account-heading account-heading-registration">
-          <h1 id="register-title">Student Registration</h1>
+          <h1 id="register-title">{t('Student Registration')}</h1>
         </div>
-        {error && <div className="account-notice account-notice-error" role="alert">{error}</div>}
-        <form className="account-form account-registration-form" onSubmit={submit}>
+        {error && <div className="account-notice account-notice-error" role="alert">{t(error)}</div>}
+        <form className="account-form account-registration-form" onSubmit={submit} noValidate>
           <label>
-            <span>First Name</span>
-            <input name="firstName" autoComplete="given-name" maxLength={80} required />
-            {fieldErrors.firstName && <small className="account-field-error">{fieldErrors.firstName}</small>}
+            <span>{t('First Name')}</span>
+            <input name="firstName" autoComplete="given-name" maxLength={80} required aria-invalid={Boolean(fieldErrors.firstName)} onChange={() => setFieldErrors((current) => ({ ...current, firstName: undefined }))} />
+            {fieldErrors.firstName && <small className="account-field-error">{t(fieldErrors.firstName)}</small>}
           </label>
           <label>
-            <span>Last Name</span>
-            <input name="lastName" autoComplete="family-name" maxLength={80} required />
-            {fieldErrors.lastName && <small className="account-field-error">{fieldErrors.lastName}</small>}
+            <span>{t('Last Name')}</span>
+            <input name="lastName" autoComplete="family-name" maxLength={80} required aria-invalid={Boolean(fieldErrors.lastName)} onChange={() => setFieldErrors((current) => ({ ...current, lastName: undefined }))} />
+            {fieldErrors.lastName && <small className="account-field-error">{t(fieldErrors.lastName)}</small>}
           </label>
           <label>
-            <span>Phone Number</span>
-            <input name="phoneNumber" type="tel" autoComplete="tel" maxLength={30} required />
-            {fieldErrors.phoneNumber && <small className="account-field-error">{fieldErrors.phoneNumber}</small>}
+            <span>{t('Phone Number')}</span>
+            <input name="phoneNumber" type="tel" autoComplete="tel" maxLength={30} required aria-invalid={Boolean(fieldErrors.phoneNumber)} onChange={() => setFieldErrors((current) => ({ ...current, phoneNumber: undefined }))} />
+            {fieldErrors.phoneNumber && <small className="account-field-error">{t(fieldErrors.phoneNumber)}</small>}
+          </label>
+          <label>
+            <span>{t('Age')}</span>
+            <input name="age" type="number" min={15} max={80} step={1} required aria-invalid={Boolean(fieldErrors.age)} onChange={() => setFieldErrors((current) => ({ ...current, age: undefined }))} />
+            {fieldErrors.age && <small className="account-field-error">{t(fieldErrors.age)}</small>}
+          </label>
+          <label>
+            <span>{t('Year Level')}</span>
+            <select name="yearLevel" value={yearLevel} required aria-invalid={Boolean(fieldErrors.yearLevel)} onChange={(event) => {
+              const nextYearLevel = event.target.value;
+              setYearLevel(nextYearLevel);
+              setFieldErrors((current) => ({ ...current, yearLevel: undefined, departmentId: undefined }));
+              if (['Remedial', '12th Grade'].includes(nextYearLevel)) setDepartmentId('');
+            }}>
+              <option value="">{t('Select Year Level')}</option>
+              {['Remedial', '12th Grade', '1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'].map((level) => <option key={level} value={level}>{t(level)}</option>)}
+            </select>
+            {fieldErrors.yearLevel && <small className="account-field-error">{t(fieldErrors.yearLevel)}</small>}
           </label>
           <SelectField
             label="Department"
             name="departmentId"
             value={departmentId}
             options={departments}
-            disabled={loadingDepartments || departments.length === 0}
+            disabled={loadingDepartments || departments.length === 0 || ['Remedial', '12th Grade'].includes(yearLevel)}
+            required={!['Remedial', '12th Grade'].includes(yearLevel)}
+            invalid={Boolean(fieldErrors.departmentId)}
             placeholder={loadingDepartments ? 'Loading departments…' : 'Select a department'}
-            onChange={(event) => setDepartmentId(event.target.value)}
+            onChange={(event) => {
+              setDepartmentId(event.target.value);
+              setFieldErrors((current) => ({ ...current, departmentId: undefined }));
+            }}
           />
           {departmentError && <ReferenceError message={departmentError} onRetry={() => setReferenceRetry((attempt) => attempt + 1)} />}
           {!loadingDepartments && !departmentError && !departments.length && (
-            <div className="account-reference-error" role="status"><span>No active departments are available.</span><button type="button" onClick={() => setReferenceRetry((attempt) => attempt + 1)}>Refresh</button></div>
+            <div className="account-reference-error" role="status"><span>{t('No active departments are available.')}</span><button type="button" onClick={() => setReferenceRetry((attempt) => attempt + 1)}>{t('Refresh')}</button></div>
           )}
-          {fieldErrors.departmentId && <small className="account-field-error">{fieldErrors.departmentId}</small>}
+          {fieldErrors.departmentId && <small className="account-field-error">{t(fieldErrors.departmentId)}</small>}
           <label>
-            <span>Region</span>
-            <input name="regionName" autoComplete="address-level1" maxLength={80} required />
-            <small className="account-field-hint">New location names are recorded when registration succeeds.</small>
-            {fieldErrors.regionName && <small className="account-field-error">{fieldErrors.regionName}</small>}
+            <span>{t('Region')}</span>
+            <input
+              name="regionName"
+              autoComplete="address-level1"
+              maxLength={100}
+              required
+              aria-invalid={Boolean(fieldErrors.regionName)}
+              onChange={() => setFieldErrors((current) => ({ ...current, regionName: undefined }))}
+            />
+            {fieldErrors.regionName && <small className="account-field-error">{t(fieldErrors.regionName)}</small>}
           </label>
           <label>
-            <span>Zone</span>
-            <input name="zoneName" autoComplete="address-level2" maxLength={80} required />
-            <small className="account-field-hint">This zone will be recorded under the region you entered.</small>
-            {fieldErrors.zoneName && <small className="account-field-error">{fieldErrors.zoneName}</small>}
+            <span>{t('Zone')}</span>
+            <input
+              name="zoneName"
+              autoComplete="address-level2"
+              maxLength={100}
+              required
+              aria-invalid={Boolean(fieldErrors.zoneName)}
+              onChange={() => setFieldErrors((current) => ({ ...current, zoneName: undefined }))}
+            />
+            {fieldErrors.zoneName && <small className="account-field-error">{t(fieldErrors.zoneName)}</small>}
           </label>
           <label>
-            <span>Woreda</span>
-            <input name="woredaName" autoComplete="address-level3" maxLength={80} required />
-            <small className="account-field-hint">This woreda will be recorded under the zone you entered.</small>
-            {fieldErrors.woredaName && <small className="account-field-error">{fieldErrors.woredaName}</small>}
+            <span>{t('Woreda')}</span>
+            <input
+              name="woredaName"
+              autoComplete="address-level3"
+              maxLength={100}
+              required
+              aria-invalid={Boolean(fieldErrors.woredaName)}
+              onChange={() => setFieldErrors((current) => ({ ...current, woredaName: undefined }))}
+            />
+            {fieldErrors.woredaName && <small className="account-field-error">{t(fieldErrors.woredaName)}</small>}
           </label>
           <label className="account-password-field">
-            <span>Password</span>
-            <input name="password" type="password" autoComplete="new-password" minLength={4} maxLength={8} required />
-            <small className="account-field-hint">Choose 4 to 8 characters.</small>
-            {fieldErrors.password && <small className="account-field-error">{fieldErrors.password}</small>}
+            <span>{t('Password')}</span>
+            <input
+              name="password"
+              type="password"
+              autoComplete="new-password"
+              minLength={12}
+              maxLength={72}
+              required
+              aria-invalid={Boolean(fieldErrors.password)}
+              onChange={(event) => {
+                const passwordError = event.target.value ? passwordLengthError(event.target.value) : '';
+                setFieldErrors((current) => ({
+                  ...current,
+                  password: passwordError || undefined,
+                }));
+              }}
+            />
+            {fieldErrors.password && <small className="account-field-error">{t(fieldErrors.password)}</small>}
           </label>
           <button
             className="account-submit account-registration-submit"
             type="submit"
-            disabled={submitting || loadingDepartments || !departments.length}
+            disabled={submitting || (!['Remedial', '12th Grade'].includes(yearLevel) && (loadingDepartments || !departments.length))}
           >
-            {submitting ? 'Submitting registration…' : 'Create Student Account'} <ArrowRight size={17} />
+            {submitting ? t('Submitting registration…') : t('Create Student Account')} <ArrowRight size={17} />
           </button>
         </form>
-        <p className="account-switch">Already registered? <a href="/login">Sign in</a></p>
-        <a className="account-back-link" href="/"><ArrowLeft size={16} /> Back to Home</a>
-      </section>
-    </main>
+        <div className="account-registration-footer">
+          <p className="account-switch">{t('Already registered?')} <a href="/login">{t('Login here')}</a></p>
+          <a className="account-back-link" href="/"><ArrowLeft size={16} /> {t('Back to Home')}</a>
+        </div>
+        </section>
+      </main>
+    </div>
   );
 }

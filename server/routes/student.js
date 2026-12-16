@@ -29,6 +29,12 @@ router.get('/student/profile', requireStudent, async (request, response) => {
   response.json({ profile });
 });
 
+router.get('/student/information', requireStudent, async (request, response) => {
+  const student = await findStudent(routeDatabase(), request.auth.userId);
+  if (!student) throw new HttpError(404, 'Student information not found.');
+  response.json({ student });
+});
+
 router.put('/student/profile', requireStudent, async (request, response) => {
   const input = validate(studentProfileUpdateSchema, request.body);
   const profile = await transaction(async (client) => {

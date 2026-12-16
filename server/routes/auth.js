@@ -33,6 +33,7 @@ import {
   transaction,
   writeAudit,
 } from '../services/apiHelpers.js';
+import { readSystemStatus, systemClosedError } from '../services/systemStatus.js';
 
 const router = Router();
 const requireAdmin = requireRole('admin');
@@ -86,12 +87,18 @@ router.post('/auth/login', authLimiter, async (request, response) => {
   for (const candidate of candidates) {
     if (await bcrypt.compare(password, candidate.account.password_hash)) matches.push(candidate);
   }
-  if (!matches.length) throw new HttpError(401, 'Incorrect username or first name/password.');
-  if (matches.length > 1) {
+  const isSystemOpen = request.systemStatus?.isOpen !== false;
+  const adminMatches = matches.filter((candidate) => candidate.role === 'admin');
+  if (!isSystemOpen && !adminMatches.length && matches.some((candidate) => candidate.role === 'student')) {
+    throw systemClosedError(request.systemStatus);
+  }
+  const allowedMatches = isSystemOpen ? matches : adminMatches;
+  if (!allowedMatches.length) throw new HttpError(401, 'Incorrect username or first name/password.');
+  if (allowedMatches.length > 1) {
     throw new HttpError(409, 'These credentials match multiple accounts. Contact the university administrator.');
   }
 
-  const [{ account, role }] = matches;
+  const [{ account, role }] = allowedMatches;
   await createSession(database, response, role, account.id);
   response.json({
     user: role === 'admin' ? adminIdentity(account) : studentIdentity(account),
@@ -125,16 +132,19 @@ router.post('/auth/logout', async (request, response) => {
 
 router.post('/auth/register', registrationLimiter, async (request, response) => {
   const input = validate(publicStudentRegistrationSchema, request.body);
+  const systemStatus = await readSystemStatus(routeDatabase());
+  if (!systemStatus.isOpen) throw systemClosedError(systemStatus);
   const passwordHash = await bcrypt.hash(input.password, 12);
   const studentId = randomUUID();
   const username = generatedStudentUsername(input.firstName, studentId);
   const student = await transaction(async (client) => {
-    await requireActiveDepartment(client, input.departmentId);
+    if (input.departmentId) await requireActiveDepartment(client, input.departmentId);
     const { regionId, zoneId, woredaId } = await resolveLocationNames(client, input);
     const result = await client.query(
       `INSERT INTO students
-         (id, username, first_name, last_name, phone_number, department_id, region_id, zone_id, woreda_id, password_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         (id, username, first_name, last_name, phone_number, age, year_level,
+          department_id, region_id, zone_id, woreda_id, password_hash)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING id`,
       [
         studentId,
@@ -142,6 +152,8 @@ router.post('/auth/register', registrationLimiter, async (request, response) => 
         input.firstName,
         input.lastName,
         normalizePhone(input.phoneNumber),
+        input.age,
+        input.yearLevel,
         input.departmentId,
         regionId,
         zoneId,
@@ -219,6 +231,8 @@ router.put('/auth/admin/password', requireAdmin, async (request, response) => {
 router.post('/auth/student/login', authLimiter, async (request, response) => {
   const input = validate(studentLoginSchema, request.body);
   const database = routeDatabase();
+  const systemStatus = await readSystemStatus(database);
+  if (!systemStatus.isOpen) throw systemClosedError(systemStatus);
   let result = await database.query(
     `SELECT id, username, first_name, last_name, email, password_hash, is_active
      FROM students

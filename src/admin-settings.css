@@ -1,38 +1,87 @@
-.admin-settings-page { display: grid; width: 100%; max-width: 780px; margin: 0 auto; gap: 16px; }
-.admin-settings-page .admin-page-intro { margin-bottom: 0; }
+.admin-settings-page { display: grid; width: 100%; max-width: 760px; margin: 0 auto; gap: 16px; }
+.admin-settings-stack { display: grid; gap: 16px; }
 .admin-settings-section { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 2px 8px rgb(21 54 91 / 5%); }
-.admin-settings-section > header { margin-bottom: 18px; }
-.admin-settings-section > header p { margin: 0 0 5px; color: #395898; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
-.admin-settings-section > header h2 { margin: 0; color: var(--navy); font: 700 16px 'Manrope', sans-serif; }
-.admin-settings-section > header span { display: block; margin-top: 5px; color: #64748b; font-size: 11px; }
-.admin-settings-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px 18px; }
-.admin-settings-field { display: grid; min-width: 0; gap: 7px; color: #334155; font-size: 11px; font-weight: 600; }
+.admin-settings-section > header { margin-bottom: 14px; }
+.admin-settings-section > header h2 { margin: 0; color: var(--navy); font: 700 18px 'Manrope', sans-serif; }
+.admin-settings-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px; }
+.admin-settings-field { display: grid; min-width: 0; gap: 7px; color: #334155; font-size: 13px; font-weight: 600; }
 .admin-settings-field > input,
-.admin-settings-password-wrap > input { width: 100%; height: 42px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; outline: 0; color: #1e293b; background: #fff; font: inherit; font-size: 12px; }
+.admin-settings-field > select,
+.admin-settings-field > textarea,
+.admin-settings-password-wrap > input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; outline: 0; color: #1e293b; background: #fff; font: inherit; font-size: 14px; }
+.admin-settings-field > textarea { min-height: 84px; padding: 10px 12px; resize: vertical; }
+.admin-settings-field > input[readonly] { color: #52647a; background: #f8fafc; }
 .admin-settings-field > input:focus,
+.admin-settings-field > select:focus,
+.admin-settings-field > textarea:focus,
 .admin-settings-password-wrap > input:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgb(59 130 246 / 12%); }
-.admin-settings-field > small { color: #b42318; font-size: 10px; font-weight: 500; }
-.admin-settings-password-hint { grid-column: 1 / -1; margin: -4px 0 0; color: #64748b; font-size: 10px; line-height: 1.5; }
+.admin-settings-field > small { color: #b42318; font-size: 12px; font-weight: 500; line-height: 1.4; }
+.admin-settings-password-hint { margin: -4px 0 0; color: #52647a; font-size: 12px; line-height: 1.5; }
 .admin-settings-field.wide { grid-column: 1 / -1; }
 .admin-settings-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 9px; }
-.admin-settings-actions button { min-height: 38px; }
+.admin-settings-actions button { min-height: 40px; }
 .admin-settings-password-wrap { position: relative; display: block; }
-.admin-settings-password-wrap > input { padding-right: 42px; }
-.admin-settings-password-toggle { position: absolute; top: 0; right: 3px; display: grid; width: 36px; height: 42px; place-items: center; border: 0; border-radius: 7px; color: #64748b; background: transparent; cursor: pointer; }
+.admin-settings-password-wrap > input { padding-right: 46px; }
+.admin-settings-password-toggle { position: absolute; top: 1px; right: 3px; display: grid; width: 38px; height: 42px; place-items: center; border: 0; border-radius: 7px; color: #64748b; background: transparent; cursor: pointer; }
 .admin-settings-password-toggle:hover { color: var(--navy); background: #f1f5f9; }
 .admin-settings-password-toggle:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
-.admin-password-form { grid-template-columns: minmax(0, 1fr); }
+.admin-settings-status-control { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #f8fafc; }
+.admin-settings-status-control > div { display: grid; }
+.admin-settings-status-control strong { color: var(--navy); font-size: 14px; }
+.admin-settings-switch { position: relative; width: 48px; height: 28px; flex: 0 0 auto; padding: 3px; border: 0; border-radius: 99px; background: #94a3b8; transition: background .15s ease; }
+.admin-settings-switch > span { display: block; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(15 23 42 / 20%); transition: transform .15s ease; }
+.admin-settings-switch.on { background: #15803d; }
+.admin-settings-switch.on > span { transform: translateX(20px); }
+.admin-settings-switch:focus-visible { outline: 3px solid rgb(59 130 246 / 45%); outline-offset: 2px; }
+.admin-settings-dialog-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; overflow-y: auto; padding: 20px; background: rgb(15 23 42 / 55%); }
+.admin-settings-dialog { width: min(100%, 440px); padding: 24px; border-radius: 14px; background: #fff; box-shadow: 0 20px 60px rgb(15 23 42 / 25%); }
+.admin-settings-dialog h2 { margin: 0; color: var(--navy); font-size: 19px; }
+.admin-settings-dialog p { margin: 12px 0 22px; color: #475569; font-size: 14px; line-height: 1.6; }
+.admin-settings-language { max-width: 360px; }
 .admin-settings-notice,
-.admin-settings-error { margin: 0 0 15px; padding: 10px 12px; border: 1px solid; border-radius: 8px; font-size: 11px; line-height: 1.5; }
+.admin-settings-error { margin: 0 0 15px; padding: 10px 12px; border: 1px solid; border-radius: 8px; font-size: 13px; line-height: 1.5; }
 .admin-settings-notice.success { border-color: #bbf7d0; color: #166534; background: #f0fdf4; }
 .admin-settings-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-color: #fee4e2; color: #b42318; background: #fef3f2; }
-.admin-settings-loading { display: flex; align-items: center; color: #64748b; font-size: 11px; }
+.admin-settings-loading { display: flex; align-items: center; gap: 8px; color: #52647a; font-size: 13px; }
 
 @media (max-width: 650px) {
   .admin-settings-page { gap: 12px; }
   .admin-settings-section { padding: 15px; }
   .admin-settings-form { grid-template-columns: 1fr; gap: 13px; }
-  .admin-settings-password-hint { grid-column: 1; }
   .admin-settings-field.wide { grid-column: 1; }
   .admin-settings-actions { grid-column: 1; flex-wrap: wrap; }
+  .admin-settings-actions button { flex: 1 1 120px; }
+  .admin-settings-dialog { padding: 20px; }
+  .admin-settings-page,
+  .admin-settings-stack,
+  .admin-settings-section { min-width: 0; }
+  .admin-settings-field > input,
+  .admin-settings-field > select,
+  .admin-settings-field > textarea,
+  .admin-settings-password-wrap > input { min-height: 48px; height: auto; font-size: 16px; }
+  .admin-settings-field > textarea { min-height: 96px; }
+  .admin-settings-actions { align-items: stretch; }
+  .admin-settings-actions button { min-height: 44px; flex: 1 1 120px; }
+  .admin-settings-password-toggle { width: 44px; height: 44px; }
+  .admin-settings-dialog-backdrop { align-items: start; padding: 8px; }
+  .admin-settings-dialog { max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; }
 }
+
+html[data-theme='dark'] .admin-settings-section,
+html[data-theme='dark'] .admin-settings-dialog { border-color: #33465e; color: #e6edf6; background: #152235; }
+html[data-theme='dark'] .admin-settings-section > header h2,
+html[data-theme='dark'] .admin-settings-status-control strong,
+html[data-theme='dark'] .admin-settings-dialog h2 { color: #e6edf6; }
+html[data-theme='dark'] .admin-settings-field,
+html[data-theme='dark'] .admin-settings-dialog p { color: #c6d1df; }
+html[data-theme='dark'] .admin-settings-field > input,
+html[data-theme='dark'] .admin-settings-field > select,
+html[data-theme='dark'] .admin-settings-field > textarea,
+html[data-theme='dark'] .admin-settings-password-wrap > input { border-color: #3a4b62; color: #e6edf6; background: #101c2c; }
+html[data-theme='dark'] .admin-settings-field > input[readonly],
+html[data-theme='dark'] .admin-settings-status-control { color: #a7b5c8; background: #1b2b40; }
+html[data-theme='dark'] .admin-settings-password-toggle { color: #b6c4d6; }
+html[data-theme='dark'] .admin-settings-password-toggle:hover { color: #e6edf6; background: #263d59; }
+html[data-theme='dark'] .admin-settings-notice.success { border-color: #235a41; color: #a7e6be; background: #173829; }
+html[data-theme='dark'] .admin-settings-error { border-color: #653b42; color: #ffb8bd; background: #3d242b; }
+html[data-theme='dark'] .admin-settings-loading { color: #a7b5c8; }

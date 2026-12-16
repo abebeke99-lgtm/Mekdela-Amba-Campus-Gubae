@@ -2,90 +2,133 @@ import { z } from 'zod';
 import { HttpError } from './errors.js';
 
 const name = z.string().trim().min(1).max(80);
+const locationName = z.string().trim().min(1).max(100);
 const uuid = z.string().uuid();
-const password = z.string().min(4).max(8);
+const password = z.string()
+  .refine((value) => Array.from(value).length >= 12, 'Password must be at least 12 characters.')
+  .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, 'Password must use no more than 72 UTF-8 bytes.');
+const providedPassword = z.string().min(1).max(256);
 const phone = z.string().trim().min(7).max(30).regex(/^\+?[0-9().\-\s]+$/);
+const yearLevel = z.enum(['Remedial', '12th Grade', '1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year']);
+const age = z.number().int().min(15).max(80);
+const adminUsername = z.string().trim()
+  .min(4, 'Username must be 4 to 30 characters.')
+  .max(30, 'Username must be 4 to 30 characters.')
+  .regex(/^[A-Za-z0-9._]+$/, 'Use only letters, numbers, dots, and underscores in the username.');
 
 export const adminLoginSchema = z.object({
   username: z.string().trim().min(1).max(80),
-  password: z.string().min(1).max(256),
+  password: providedPassword,
+}).strict();
+export const adminInitialCreateSchema = z.object({
+  username: z.string().trim().min(1).max(80),
+  password,
 }).strict();
 export const adminProfileUpdateSchema = z.object({
   firstName: name,
-  username: name,
-  currentPassword: z.string().min(1).max(256).optional(),
+  username: z.string().trim().min(1).max(80).optional(),
+  currentPassword: providedPassword.optional(),
+}).strict();
+export const adminUsernameChangeSchema = z.object({
+  username: adminUsername,
+  currentPassword: providedPassword,
+}).strict();
+export const adminSystemStatusSchema = z.object({
+  isOpen: z.boolean(),
+  closedMessage: z.string().trim().max(500).optional(),
 }).strict();
 export const adminPasswordUpdateSchema = z.object({
-  currentPassword: password,
+  currentPassword: providedPassword,
   newPassword: password,
 }).strict();
 
 export const unifiedLoginSchema = z.object({
   identifier: z.string().trim().min(1).max(80),
-  password: z.string().min(1).max(256),
+  password: providedPassword,
 }).strict();
 
 export const studentLoginSchema = z.object({
   identifier: name,
-  password: z.string().min(1).max(256),
+  password: providedPassword,
 }).strict().transform(({ identifier, password: value }) => ({
   firstName: identifier,
   password: value,
 }));
 
-const studentCreateWithIdsSchema = z.object({
+const studentCreateFields = {
   firstName: name,
   lastName: name,
   phoneNumber: phone,
-  departmentId: uuid,
+  departmentId: uuid.nullable(),
+  age,
+  yearLevel,
+  password,
+};
+function requireDepartmentForYearLevel(input, context) {
+  if (!['Remedial', '12th Grade'].includes(input.yearLevel) && !input.departmentId) {
+    context.addIssue({
+      code: 'custom',
+      path: ['departmentId'],
+      message: 'Choose a department for this year level.',
+    });
+  }
+}
+
+const studentCreateWithIdsSchema = z.object({
+  ...studentCreateFields,
   regionId: uuid,
   zoneId: uuid,
   woredaId: uuid,
-  password,
-}).strict();
+}).strict().superRefine(requireDepartmentForYearLevel);
 const studentCreateWithLocationNamesSchema = z.object({
-  firstName: name,
-  lastName: name,
-  phoneNumber: phone,
-  departmentId: uuid,
-  regionName: name,
-  zoneName: name,
-  woredaName: name,
-  password,
-}).strict();
+  ...studentCreateFields,
+  regionName: locationName,
+  zoneName: locationName,
+  woredaName: locationName,
+}).strict().superRefine(requireDepartmentForYearLevel);
 export const studentCreateSchema = z.union([
   studentCreateWithIdsSchema,
   studentCreateWithLocationNamesSchema,
 ]);
 
 export const publicStudentRegistrationSchema = z.object({
-  firstName: name,
-  lastName: name,
-  phoneNumber: phone,
-  departmentId: uuid,
-  regionName: name,
-  zoneName: name,
-  woredaName: name,
-  password,
-}).strict();
+  ...studentCreateFields,
+  regionName: locationName,
+  zoneName: locationName,
+  woredaName: locationName,
+}).strict().superRefine(requireDepartmentForYearLevel);
 
-export const studentUpdateSchema = z.object({
+const studentUpdateFields = {
   firstName: name,
   lastName: name,
   phoneNumber: phone,
-  departmentId: uuid,
+  departmentId: uuid.nullable(),
+  registrationStatus: z.enum(['Active', 'Registered', 'Pending', 'Not Registered']),
+};
+
+const studentUpdateWithIdsSchema = z.object({
+  ...studentUpdateFields,
   regionId: uuid,
   zoneId: uuid,
   woredaId: uuid,
-  registrationStatus: z.enum(['Active', 'Registered', 'Pending', 'Not Registered']),
 }).strict();
+const studentUpdateWithLocationNamesSchema = z.object({
+  ...studentUpdateFields,
+  regionName: locationName,
+  zoneName: locationName,
+  woredaName: locationName,
+}).strict();
+export const studentUpdateSchema = z.union([
+  studentUpdateWithIdsSchema,
+  studentUpdateWithLocationNamesSchema,
+]);
 
 export const studentProfileUpdateSchema = z.object({
   phoneNumber: phone,
   departmentId: uuid,
-  regionName: name,
-  zoneName: name,
-  woredaName: name,
+  regionName: locationName,
+  zoneName: locationName,
+  woredaName: locationName,
 }).strict();
 
 export const studentAccountUpdateSchema = z.object({
@@ -93,21 +136,23 @@ export const studentAccountUpdateSchema = z.object({
 }).strict();
 
 export const studentPasswordUpdateSchema = z.object({
-  currentPassword: password,
+  currentPassword: providedPassword,
   newPassword: password,
 }).strict();
 
 export const contactMessageSchema = z.object({
-  fullName: z.string().trim().min(1).max(120),
-  email: z.string().trim().email().max(254),
-  message: z.string().trim().min(1).max(4000),
+  fullName: z.string().trim()
+    .min(1, 'Enter your full name.')
+    .max(120, 'Full name must be 120 characters or fewer.'),
+  email: z.string().trim()
+    .min(1, 'Enter your email address.')
+    .email('Enter a valid email address.')
+    .max(254, 'Email address must be 254 characters or fewer.'),
+  message: z.string().trim()
+    .min(1, 'Enter a message.')
+    .max(4000, 'Message must be 4000 characters or fewer.'),
   website: z.string().trim().max(200).optional(),
 }).strict();
-export const contactMessagesQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(50).default(20),
-}).strict();
-
 export const referenceNameSchema = z.object({ name }).strict();
 export const departmentCreateSchema = z.object({
   name,
@@ -126,6 +171,7 @@ export const studentListQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(200).default(8),
   search: z.string().trim().max(100).default(''),
   departmentId: uuid.optional(),
+  yearLevel: yearLevel.optional(),
   sortBy: z.enum(['registrationDate', 'firstName', 'lastName', 'phoneNumber', 'department', 'status']).default('registrationDate'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 }).strict();
@@ -140,7 +186,7 @@ export const adminUserListQuerySchema = z.object({
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 }).strict();
 export const adminUserStatusSchema = z.object({ isActive: z.boolean() }).strict();
-export const adminUsernameUpdateSchema = z.object({ username: name }).strict();
+export const adminUsernameUpdateSchema = z.object({ username: adminUsername }).strict();
 export const adminUserPasswordResetSchema = z.object({ password }).strict();
 export const locationIdQuerySchema = z.object({
   regionId: uuid.optional(),

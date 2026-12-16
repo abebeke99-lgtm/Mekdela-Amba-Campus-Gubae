@@ -1,17 +1,14 @@
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
 import { pool, requirePool } from '../db.js';
-import { adminLoginSchema, validate } from '../validation.js';
+import { adminInitialCreateSchema, validate } from '../validation.js';
 
 if (!pool) throw new Error('DATABASE_URL must be configured before creating the initial administrator.');
 
-const { username, password } = validate(adminLoginSchema, {
+const { username, password } = validate(adminInitialCreateSchema, {
   username: process.env.INITIAL_ADMIN_USERNAME,
   password: process.env.INITIAL_ADMIN_PASSWORD,
 });
-if (password.length < 4 || password.length > 8) {
-  throw new Error('The initial administrator password must contain 4 to 8 characters.');
-}
 
 try {
   const database = requirePool();

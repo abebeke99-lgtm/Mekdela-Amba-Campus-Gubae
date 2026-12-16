@@ -3,6 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('mekdela-theme') === 'dark' ? 'dark' : 'light';
+      } catch {
+        document.documentElement.dataset.theme = 'light';
+      }
+    </script>
     <meta name="theme-color" content="#15365B" />
     <meta name="description" content="Mekdela Amba Campus Gubae (መቅደላ አምባ ግቢ ጉባኤ) Student Registration System" />
     <title>Mekdela Amba Campus Gubae | Student Registration System</title>

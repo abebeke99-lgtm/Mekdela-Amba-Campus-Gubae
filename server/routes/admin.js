@@ -7,9 +7,11 @@ import {
   normalizePhone,
   adminUserListQuerySchema,
   adminProfileUpdateSchema,
+  adminSystemStatusSchema,
   adminUserPasswordResetSchema,
   adminUserStatusSchema,
   adminUsernameUpdateSchema,
+  adminUsernameChangeSchema,
   studentCreateSchema,
   studentListQuerySchema,
   studentUpdateSchema,
@@ -27,6 +29,7 @@ import {
   transaction,
   writeAudit,
 } from '../services/apiHelpers.js';
+import { readSystemStatus } from '../services/systemStatus.js';
 
 const router = Router();
 const requireAdmin = requireRole('admin');
@@ -38,9 +41,10 @@ const userListCte = `WITH users AS (
          s.is_active AS "isActive", s.created_at AS "registrationDate",
          false AS "isProtected", s.department_id AS "departmentId", s.email,
          r.name AS region, z.name AS zone, w.name AS woreda,
-         s.registration_status AS "registrationStatus"
+         s.registration_status AS "registrationStatus",
+         s.age, s.year_level AS "yearLevel"
   FROM students s
-  JOIN departments d ON d.id = s.department_id
+  LEFT JOIN departments d ON d.id = s.department_id
   JOIN regions r ON r.id = s.region_id
   JOIN zones z ON z.id = s.zone_id
   JOIN woredas w ON w.id = s.woreda_id
@@ -52,7 +56,8 @@ const userListCte = `WITH users AS (
          a.id = (SELECT id FROM admins ORDER BY created_at, id LIMIT 1) AS "isProtected",
          NULL::uuid AS "departmentId", NULL::text AS email,
          NULL::text AS region, NULL::text AS zone, NULL::text AS woreda,
-         NULL::text AS "registrationStatus"
+         NULL::text AS "registrationStatus", NULL::integer AS age,
+         NULL::text AS "yearLevel"
   FROM admins a
 )`;
 
@@ -128,7 +133,7 @@ router.get('/admin/dashboard/analytics', requireAdmin, async (_request, response
               d.name AS "departmentName", s.registration_status AS "registrationStatus",
               s.created_at AS "registeredAt"
        FROM students s
-       JOIN departments d ON d.id = s.department_id
+       LEFT JOIN departments d ON d.id = s.department_id
        ORDER BY s.created_at DESC, s.id
        LIMIT 8`,
     ),
@@ -197,9 +202,11 @@ router.put('/admin/settings/profile', requireAdmin, async (request, response) =>
     );
     if (!accountResult.rowCount) throw new HttpError(404, 'Administrator account not found.');
     const account = accountResult.rows[0];
-    const usernameChanged = input.username !== account.username;
+    const username = input.username ?? account.username;
+    const usernameChanged = username !== account.username;
 
     if (usernameChanged) {
+      validate(adminUsernameUpdateSchema, { username });
       if (!input.currentPassword) {
         throw new HttpError(400, 'Enter your current password to change your username.', {
           fieldErrors: { currentPassword: 'Enter your current password.' },
@@ -215,7 +222,7 @@ router.put('/admin/settings/profile', requireAdmin, async (request, response) =>
          UNION ALL
          SELECT id FROM students WHERE lower(username) = lower($1)
          LIMIT 1`,
-        [input.username, request.auth.userId],
+        [username, request.auth.userId],
       );
       if (duplicate.rowCount) {
         throw new HttpError(409, 'That username is already in use.', {
@@ -231,7 +238,7 @@ router.put('/admin/settings/profile', requireAdmin, async (request, response) =>
          SET first_name = $1, username = $2, updated_at = now()
          WHERE id = $3
          RETURNING id, username, first_name, last_name, is_active`,
-        [input.firstName, input.username, request.auth.userId],
+        [input.firstName, username, request.auth.userId],
       );
     } catch (error) {
       if (error?.code === '23505') {
@@ -252,6 +259,89 @@ router.put('/admin/settings/profile', requireAdmin, async (request, response) =>
     return adminIdentity(result.rows[0]);
   });
   response.json({ profile });
+});
+
+router.put('/admin/settings/username', requireAdmin, async (request, response) => {
+  const input = validate(adminUsernameChangeSchema, request.body);
+  const profile = await transaction(async (client) => {
+    const accountResult = await client.query(
+      `SELECT username, password_hash, first_name, last_name, is_active
+       FROM admins
+       WHERE id = $1 AND is_active = TRUE
+       FOR UPDATE`,
+      [request.auth.userId],
+    );
+    if (!accountResult.rowCount) throw new HttpError(404, 'Administrator account not found.');
+    const account = accountResult.rows[0];
+    if (!(await bcrypt.compare(input.currentPassword, account.password_hash))) {
+      throw new HttpError(401, 'The current password is incorrect.', {
+        fieldErrors: { currentPassword: 'The current password is incorrect.' },
+      });
+    }
+    if (input.username.toLowerCase() === account.username.toLowerCase()) {
+      throw new HttpError(400, 'Choose a username different from your current username.', {
+        fieldErrors: { username: 'Choose a username different from your current username.' },
+      });
+    }
+    const duplicate = await client.query(
+      `SELECT id FROM admins WHERE lower(username) = lower($1) AND id <> $2
+       UNION ALL
+       SELECT id FROM students WHERE lower(username) = lower($1)
+       LIMIT 1`,
+      [input.username, request.auth.userId],
+    );
+    if (duplicate.rowCount) {
+      throw new HttpError(409, 'That username is already in use.', {
+        fieldErrors: { username: 'That username is already in use.' },
+      });
+    }
+    let updated;
+    try {
+      updated = await client.query(
+        `UPDATE admins SET username = $1, updated_at = now()
+         WHERE id = $2
+         RETURNING id, username, first_name, last_name, is_active`,
+        [input.username, request.auth.userId],
+      );
+    } catch (error) {
+      if (error?.code === '23505') {
+        throw new HttpError(409, 'That username is already in use.', {
+          fieldErrors: { username: 'That username is already in use.' },
+        });
+      }
+      throw error;
+    }
+    await client.query(
+      'DELETE FROM app_sessions WHERE admin_id = $1 AND token_hash <> $2',
+      [request.auth.userId, currentSessionTokenHash(request)],
+    );
+    await writeAudit(client, request, 'admin.username.updated', 'admin', request.auth.userId);
+    return adminIdentity(updated.rows[0]);
+  });
+  response.json({ profile });
+});
+
+router.get('/admin/settings/system-status', requireAdmin, async (_request, response) => {
+  const status = await readSystemStatus(routeDatabase());
+  response.json({ status });
+});
+
+router.put('/admin/settings/system-status', requireAdmin, async (request, response) => {
+  const input = validate(adminSystemStatusSchema, request.body);
+  const status = await transaction(async (client) => {
+    const result = await client.query(
+      `UPDATE system_settings
+       SET is_open = $1, closed_message = $2, updated_at = now(), updated_by = $3
+       WHERE id = 1
+       RETURNING is_open AS "isOpen", closed_message AS "closedMessage",
+                 updated_at AS "updatedAt"`,
+      [input.isOpen, input.closedMessage || null, request.auth.userId],
+    );
+    if (!result.rowCount) throw new HttpError(503, 'System availability settings are unavailable.');
+    await writeAudit(client, request, 'system.status.updated', 'system', null, { isOpen: input.isOpen });
+    return result.rows[0];
+  });
+  response.json({ status });
 });
 
 router.get('/admin/users', requireAdmin, async (request, response) => {
@@ -427,6 +517,10 @@ router.get('/admin/students', requireAdmin, async (request, response) => {
     values.push(query.departmentId);
     conditions.push(`s.department_id = $${values.length}`);
   }
+  if (query.yearLevel) {
+    values.push(query.yearLevel);
+    conditions.push(`s.year_level = $${values.length}`);
+  }
   if (query.search) {
     values.push(`%${query.search}%`);
     conditions.push(`(s.first_name ILIKE $${values.length} OR s.last_name ILIKE $${values.length} OR s.phone_number ILIKE $${values.length})`);
@@ -440,14 +534,14 @@ router.get('/admin/students', requireAdmin, async (request, response) => {
   const offset = (query.page - 1) * query.pageSize;
   const pageValues = [...values, query.pageSize, offset];
   const result = await database.query(
-    `SELECT s.id, s.first_name, s.last_name, s.phone_number, s.email,
+    `SELECT s.id, s.first_name, s.last_name, s.phone_number, s.email, s.age, s.year_level,
             s.department_id, d.name AS department_name,
             s.region_id, r.name AS region_name,
             s.zone_id, z.name AS zone_name,
             s.woreda_id, w.name AS woreda_name,
             s.registration_status, s.created_at, s.updated_at
      FROM students s
-     JOIN departments d ON d.id = s.department_id
+     LEFT JOIN departments d ON d.id = s.department_id
      JOIN regions r ON r.id = s.region_id
      JOIN zones z ON z.id = s.zone_id
      JOIN woredas w ON w.id = s.woreda_id
@@ -472,14 +566,15 @@ router.post('/admin/students', requireAdmin, async (request, response) => {
   const studentId = randomUUID();
   const username = generatedStudentUsername(input.firstName, studentId);
   const student = await transaction(async (client) => {
-    await requireActiveDepartment(client, input.departmentId);
+    if (input.departmentId) await requireActiveDepartment(client, input.departmentId);
     const locations = 'regionName' in input
       ? await resolveLocationNames(client, input)
       : { regionId: input.regionId, zoneId: input.zoneId, woredaId: input.woredaId };
     const result = await client.query(
       `INSERT INTO students
-         (id, username, first_name, last_name, phone_number, department_id, region_id, zone_id, woreda_id, password_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         (id, username, first_name, last_name, phone_number, age, year_level, department_id,
+          region_id, zone_id, woreda_id, password_hash)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING id`,
       [
         studentId,
@@ -487,6 +582,8 @@ router.post('/admin/students', requireAdmin, async (request, response) => {
         input.firstName,
         input.lastName,
         normalizePhone(input.phoneNumber),
+        input.age,
+        input.yearLevel,
         input.departmentId,
         locations.regionId,
         locations.zoneId,
@@ -511,13 +608,22 @@ router.put('/admin/students/:id', requireAdmin, async (request, response) => {
   const input = validate(studentUpdateSchema, request.body);
   const updated = await transaction(async (client) => {
     const existing = await client.query(
-      'SELECT department_id FROM students WHERE id = $1 FOR UPDATE',
+      'SELECT department_id, year_level FROM students WHERE id = $1 FOR UPDATE',
       [id],
     );
     if (!existing.rowCount) throw new HttpError(404, 'Student record not found.');
-    if (existing.rows[0].department_id !== input.departmentId) {
+    const departmentOptional = ['Remedial', '12th Grade'].includes(existing.rows[0].year_level);
+    if (!input.departmentId && !departmentOptional) {
+      throw new HttpError(400, 'Choose a department for this student.', {
+        fieldErrors: { departmentId: 'Select a department.' },
+      });
+    }
+    if (input.departmentId && existing.rows[0].department_id !== input.departmentId) {
       await requireActiveDepartment(client, input.departmentId);
     }
+    const locations = 'regionName' in input
+      ? await resolveLocationNames(client, input)
+      : { regionId: input.regionId, zoneId: input.zoneId, woredaId: input.woredaId };
     const result = await client.query(
       `UPDATE students
        SET first_name = $1, last_name = $2, phone_number = $3,
@@ -529,9 +635,9 @@ router.put('/admin/students/:id', requireAdmin, async (request, response) => {
         input.lastName,
         normalizePhone(input.phoneNumber),
         input.departmentId,
-        input.regionId,
-        input.zoneId,
-        input.woredaId,
+        locations.regionId,
+        locations.zoneId,
+        locations.woredaId,
         input.registrationStatus,
         id,
       ],

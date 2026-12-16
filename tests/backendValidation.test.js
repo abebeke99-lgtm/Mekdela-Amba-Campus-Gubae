@@ -2,13 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   contactMessageSchema,
+  adminInitialCreateSchema,
+  adminPasswordUpdateSchema,
   adminProfileUpdateSchema,
+  adminSystemStatusSchema,
+  adminUsernameChangeSchema,
+  adminUsernameUpdateSchema,
   normalizePhone,
   publicStudentRegistrationSchema,
   studentAccountUpdateSchema,
   studentCreateSchema,
   studentLoginSchema,
   studentProfileUpdateSchema,
+  studentPasswordUpdateSchema,
   studentUpdateSchema,
   unifiedLoginSchema,
   validate,
@@ -23,7 +29,12 @@ const validStudent = {
   regionId: '4b2d42cc-795e-4e5e-86a6-5891c17874e5',
   zoneId: '4ed99b20-1908-42be-aa35-7e27f5d49036',
   woredaId: '50a73f1b-7d6a-4f84-8979-2dc3c5a199d5',
-  password: 'a1!xY7?',
+  password: 'Campus-Student!2026',
+};
+const validAdminStudent = {
+  ...validStudent,
+  age: 21,
+  yearLevel: '1st Year',
 };
 
 test('student login accepts the existing identifier request contract', () => {
@@ -31,6 +42,26 @@ test('student login accepts the existing identifier request contract', () => {
     validate(studentLoginSchema, { identifier: 'Aster', password: 'pass' }),
     { firstName: 'Aster', password: 'pass' },
   );
+});
+
+test('new passwords require a long bcrypt-safe passphrase while current and login passwords remain compatible', () => {
+  assert.equal(studentLoginSchema.safeParse({ identifier: 'Aster', password: 'pass' }).success, true);
+  assert.equal(adminPasswordUpdateSchema.safeParse({
+    currentPassword: 'old',
+    newPassword: 'Campus-Student!2026',
+  }).success, true);
+  assert.equal(studentPasswordUpdateSchema.safeParse({
+    currentPassword: 'old',
+    newPassword: 'é'.repeat(37),
+  }).success, false);
+  assert.equal(adminInitialCreateSchema.safeParse({
+    username: 'admin-one',
+    password: 'short',
+  }).success, false);
+  assert.equal(adminInitialCreateSchema.safeParse({
+    username: 'admin-one',
+    password: 'Campus-Student!2026',
+  }).success, true);
 });
 
 test('unified login accepts a username or first name but never accepts a client-selected role', () => {
@@ -78,6 +109,22 @@ test('administrator profile updates no longer require last name and allow a cond
   }).success, false);
 });
 
+test('administrator usernames enforce the allowed format and system status accepts a bounded message', () => {
+  assert.deepEqual(
+    adminUsernameChangeSchema.parse({ username: 'Admin.2025_x', currentPassword: 'pass' }),
+    { username: 'Admin.2025_x', currentPassword: 'pass' },
+  );
+  for (const username of ['abc', 'a'.repeat(31), 'admin-name', 'admin name']) {
+    assert.equal(adminUsernameUpdateSchema.safeParse({ username }).success, false);
+  }
+  assert.deepEqual(
+    adminSystemStatusSchema.parse({ isOpen: false, closedMessage: '  Maintenance  ' }),
+    { isOpen: false, closedMessage: 'Maintenance' },
+  );
+  assert.equal(adminSystemStatusSchema.safeParse({ isOpen: false, closedMessage: 'x'.repeat(501) }).success, false);
+  assert.equal(adminSystemStatusSchema.safeParse({ isOpen: 'false' }).success, false);
+});
+
 test('contact messages without a subject require valid bounded fields and normalize whitespace', () => {
   assert.deepEqual(
     contactMessageSchema.parse({
@@ -111,15 +158,33 @@ test('contact messages without a subject require valid bounded fields and normal
   }).success, false);
 });
 
-test('registration rejects malformed IDs and passwords outside the existing policy', () => {
+test('registration rejects malformed IDs and passwords outside the strong password policy', () => {
   assert.throws(
-    () => validate(studentCreateSchema, { ...validStudent, password: 'too-long-password' }),
+    () => validate(studentCreateSchema, { ...validAdminStudent, password: 'short' }),
     (error) => error instanceof HttpError && error.status === 400,
   );
+  assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, password: 'é'.repeat(37) }).success, false);
   assert.throws(
-    () => validate(studentCreateSchema, { ...validStudent, zoneId: 'not-a-uuid' }),
+    () => validate(studentCreateSchema, { ...validAdminStudent, zoneId: 'not-a-uuid' }),
     (error) => error instanceof HttpError && error.status === 400,
   );
+});
+
+test('admin student creation validates age, year level, and the conditional department requirement', () => {
+  assert.deepEqual(validate(studentCreateSchema, validAdminStudent), validAdminStudent);
+  for (const invalidAge of [14, 81, 18.5]) {
+    assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, age: invalidAge }).success, false);
+  }
+  assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, age: undefined }).success, false);
+  assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, yearLevel: 'Graduate' }).success, false);
+  assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, yearLevel: undefined }).success, false);
+  assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, departmentId: null }).success, false);
+  for (const yearLevel of ['Remedial', '12th Grade']) {
+    assert.deepEqual(
+      validate(studentCreateSchema, { ...validAdminStudent, yearLevel, departmentId: null }).departmentId,
+      null,
+    );
+  }
 });
 
 test('public registration accepts text location names but rejects IDs and role overrides', () => {
@@ -129,17 +194,40 @@ test('public registration accepts text location names but rejects IDs and role o
     lastName,
     phoneNumber,
     departmentId,
+    age: 21,
+    yearLevel: '1st Year',
     regionName: '  Region One ',
-    zoneName: 'Zone One',
-    woredaName: 'Woreda One',
+    zoneName: '  Zone One ',
+    woredaName: '  Woreda One ',
     password,
   };
   assert.deepEqual(validate(publicStudentRegistrationSchema, registration), {
     ...registration,
+    age: 21,
+    yearLevel: '1st Year',
     regionName: 'Region One',
+    zoneName: 'Zone One',
+    woredaName: 'Woreda One',
   });
   assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, role: 'admin' }).success, false);
   assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, regionId: validStudent.regionId }).success, false);
+  assert.equal(publicStudentRegistrationSchema.safeParse({
+    ...registration,
+    regionName: 'R'.repeat(101),
+  }).success, false);
+  for (const invalidAge of [14, 81, 18.5, undefined]) {
+    assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, age: invalidAge }).success, false);
+  }
+  assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, yearLevel: 'Graduate' }).success, false);
+  assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, yearLevel: undefined }).success, false);
+  assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, departmentId: null }).success, false);
+  for (const yearLevel of ['Remedial', '12th Grade']) {
+    assert.equal(publicStudentRegistrationSchema.safeParse({
+      ...registration,
+      departmentId: null,
+      yearLevel,
+    }).success, true);
+  }
 });
 
 test('registration status is restricted to values supported by the existing UI', () => {
@@ -147,6 +235,42 @@ test('registration status is restricted to values supported by the existing UI',
   assert.throws(
     () => validate(studentUpdateSchema, { ...update, registrationStatus: 'Unknown' }),
     (error) => error instanceof HttpError && error.status === 400,
+  );
+});
+
+test('administrator student updates accept trimmed free-text locations while preserving ID requests', () => {
+  const { password: _password, regionId, zoneId, woredaId, ...student } = validStudent;
+  const locationUpdate = {
+    ...student,
+    regionName: '  Region Two ',
+    zoneName: '  Zone Two ',
+    woredaName: '  Woreda Two ',
+    registrationStatus: 'Registered',
+  };
+  assert.deepEqual(validate(studentUpdateSchema, locationUpdate), {
+    ...locationUpdate,
+    regionName: 'Region Two',
+    zoneName: 'Zone Two',
+    woredaName: 'Woreda Two',
+  });
+  assert.deepEqual(validate(studentUpdateSchema, {
+    ...student,
+    regionId,
+    zoneId,
+    woredaId,
+    registrationStatus: 'Registered',
+  }).regionId, regionId);
+  assert.equal(studentUpdateSchema.safeParse({
+    ...locationUpdate,
+    zoneName: ' '.repeat(2),
+  }).success, false);
+  assert.equal(studentUpdateSchema.safeParse({
+    ...locationUpdate,
+    woredaName: 'W'.repeat(101),
+  }).success, false);
+  assert.throws(
+    () => validate(studentUpdateSchema, { ...locationUpdate, zoneName: '  ' }),
+    (error) => error instanceof HttpError && Boolean(error.details?.fieldErrors?.zoneName),
   );
 });
 
@@ -159,7 +283,12 @@ test('student profile updates require editable fields and reject names and recor
     woredaName: 'A Woreda',
   };
   const { regionName: _regionName, ...missingRegionName } = profile;
-  assert.deepEqual(validate(studentProfileUpdateSchema, profile), profile);
+  assert.deepEqual(validate(studentProfileUpdateSchema, {
+    ...profile,
+    regionName: ' Amhara ',
+    zoneName: ' North Shoa ',
+    woredaName: ' A Woreda ',
+  }), profile);
   assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, phoneNumber: '123' }).success, false);
   assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, studentId: 'another-student' }).success, false);
   assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, firstName: 'Changed Name' }).success, false);

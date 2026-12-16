@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api } from './services/api.js';
 import { passwordLengthError } from './utils/passwordValidation.js';
+import { useTranslation } from './i18n/TranslationProvider.jsx';
 
 const EMPTY_FIELDS = {
   firstName: '',
@@ -39,6 +40,7 @@ const REGISTRATION_ERROR_KEYS = {
 
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: LayoutDashboard },
+  { label: 'My Information', icon: UserRound },
   { label: 'My Registration', icon: UserRoundPen },
   { label: 'Settings', icon: Settings },
 ];
@@ -117,11 +119,15 @@ function registrationErrorsFrom(error) {
 }
 
 function App() {
+  const { t } = useTranslation();
   const [session, setSession] = useState({ status: 'checking', student: null, error: '' });
   const [activePage, setActivePage] = useState('Dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [editingRegistration, setEditingRegistration] = useState(false);
   const [profile, setProfile] = useState(null);
+  const [studentInformation, setStudentInformation] = useState(null);
+  const [loadingStudentInformation, setLoadingStudentInformation] = useState(false);
+  const [studentInformationError, setStudentInformationError] = useState('');
   const [stats, setStats] = useState(null);
   const [departments, setDepartments] = useState([]);
   const [fields, setFields] = useState(EMPTY_FIELDS);
@@ -141,6 +147,7 @@ function App() {
     if (error.name === 'AbortError') return;
     if (error.status === 401 || error.status === 403) {
       setProfile(null);
+      setStudentInformation(null);
       setStats(null);
       setFields(EMPTY_FIELDS);
       setAccountUsername('');
@@ -225,6 +232,26 @@ function App() {
   }, [session.status, profileRetry]);
 
   useEffect(() => {
+    if (session.status !== 'authenticated' || activePage !== 'My Information') return undefined;
+    const controller = new AbortController();
+    setLoadingStudentInformation(true);
+    setStudentInformationError('');
+    api.studentInformation(controller.signal)
+      .then(({ student }) => {
+        if (!controller.signal.aborted) setStudentInformation(student);
+      })
+      .catch((error) => {
+        if (error.name === 'AbortError') return;
+        setStudentInformationError(error.message);
+        handleStudentError(error);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingStudentInformation(false);
+      });
+    return () => controller.abort();
+  }, [session.status, activePage, profileRetry]);
+
+  useEffect(() => {
     if (session.status !== 'authenticated') return undefined;
     const controller = new AbortController();
     setLoadingDepartments(true);
@@ -255,7 +282,7 @@ function App() {
     if (savingSettings) return;
     const username = accountUsername.trim();
     if (!username) {
-      setNotice({ type: 'error', text: 'Enter a username for your student account.' });
+      setNotice({ type: 'error', text: t('Enter a username for your student account.') });
       return;
     }
     setSavingSettings(true);
@@ -264,7 +291,7 @@ function App() {
       const refreshed = accountFrom(await api.updateStudentAccount({ username }));
       setSession((current) => ({ ...current, student: refreshed }));
       setAccountUsername(refreshed?.username || username);
-      setNotice({ type: 'success', text: 'Your account information has been updated.' });
+      setNotice({ type: 'success', text: t('Your account information has been updated.') });
     } catch (error) {
       handleStudentError(error);
     } finally {
@@ -279,14 +306,13 @@ function App() {
     const formData = new FormData(form);
     const currentPassword = String(formData.get('currentPassword') || '');
     const newPassword = String(formData.get('newPassword') || '');
-    const currentPasswordError = passwordLengthError(currentPassword);
     const newPasswordError = passwordLengthError(newPassword);
-    if (currentPasswordError || newPasswordError) {
-      setNotice({ type: 'error', text: currentPasswordError ? `Current password: ${currentPasswordError}` : `New password: ${newPasswordError}` });
+    if (newPasswordError) {
+      setNotice({ type: 'error', text: `${t('New password')}: ${t(newPasswordError)}` });
       return;
     }
     if (currentPassword === newPassword) {
-      setNotice({ type: 'error', text: 'Choose a new password different from your current password.' });
+      setNotice({ type: 'error', text: t('Choose a new password different from your current password.') });
       return;
     }
     setChangingPassword(true);
@@ -294,7 +320,7 @@ function App() {
     try {
       await api.changeStudentPassword({ currentPassword, newPassword });
       form.reset();
-      setNotice({ type: 'success', text: 'Your password has been changed.' });
+      setNotice({ type: 'success', text: t('Your password has been changed.') });
     } catch (error) {
       handleStudentError(error);
     } finally {
@@ -309,6 +335,7 @@ function App() {
       await api.studentLogout();
       setSession({ status: 'signedOut', student: null, error: '' });
       setProfile(null);
+      setStudentInformation(null);
       setStats(null);
       setFields(EMPTY_FIELDS);
       setAccountUsername('');
@@ -331,7 +358,7 @@ function App() {
     if (saving) return;
     setNotice(null);
     if (!profile) {
-      setNotice({ type: 'error', text: 'No existing registration was found for your account. Contact the registrar for assistance.' });
+      setNotice({ type: 'error', text: t('No existing registration was found for your account. Contact the registrar for assistance.') });
       setEditingRegistration(false);
       return;
     }
@@ -344,7 +371,7 @@ function App() {
     };
     setRegistrationErrors(errors);
     if (Object.values(errors).some(Boolean)) {
-      setNotice({ type: 'error', text: 'Review the highlighted fields and correct them before saving.' });
+      setNotice({ type: 'error', text: t('Review the highlighted fields and correct them before saving.') });
       return;
     }
 
@@ -365,15 +392,15 @@ function App() {
       setEditingRegistration(false);
       setProfileError('');
       setRegistrationErrors({});
-      setNotice({ type: 'success', text: 'Your registration information has been updated.' });
+      setNotice({ type: 'success', text: t('Your registration information has been updated.') });
     } catch (error) {
       if (error.status === 409) {
         setRegistrationErrors((current) => ({ ...current, phoneNumber: 'This phone number is already in use.' }));
-        setNotice({ type: 'error', text: 'That phone number is already associated with another student record. Choose a different number.' });
+        setNotice({ type: 'error', text: t('That phone number is already associated with another student record. Choose a different number.') });
       } else if (error.status === 400) {
         const fieldErrors = registrationErrorsFrom(error);
         setRegistrationErrors((current) => ({ ...current, ...fieldErrors }));
-        setNotice({ type: 'error', text: error.message });
+        setNotice({ type: 'error', text: t(error.message) });
       } else {
         handleStudentError(error);
       }
@@ -383,7 +410,7 @@ function App() {
   }
 
   if (session.status === 'checking') {
-    return <main className="loading-screen"><span className="loader" />Checking student session</main>;
+    return <main className="loading-screen"><span className="loader" />{t('Checking student session')}</main>;
   }
 
   if (session.status === 'forbidden') {
@@ -391,16 +418,16 @@ function App() {
       <main className="login-screen">
         <section className="login-card">
           <div className="login-brand"><img src="/mkau-logo.webp" alt="Mekdela Amba Campus Gubae | መቅደላ አምባ ግቢ ጉባኤ logo" /><span><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>Student Registration System</small></span></div>
-          <h1>Access denied</h1>
-          <p className="login-description" role="alert">{session.error}</p>
-          <button className="secondary-button" onClick={handleLogout} disabled={loggingOut}>{loggingOut ? 'Signing out…' : 'Sign out'}</button>
+          <h1>{t('Access denied')}</h1>
+          <p className="login-description" role="alert">{t(session.error)}</p>
+          <button className="secondary-button" onClick={handleLogout} disabled={loggingOut}>{loggingOut ? t('Signing out…') : t('Sign out')}</button>
         </section>
       </main>
     );
   }
 
   if (session.status === 'signedOut' || session.status === 'signingIn') {
-    return <main className="loading-screen"><span className="loader" />Redirecting to sign in</main>;
+    return <main className="loading-screen"><span className="loader" />{t('Redirecting to sign in')}</main>;
   }
 
   const studentName = displayName(profile, session.student?.name || session.student?.fullName || session.student?.studentId || session.student?.email || '');
@@ -415,97 +442,129 @@ function App() {
 
   return (
     <div className={`app-shell ${sidebarOpen ? 'navigation-open' : ''}`}>
-      {sidebarOpen && <button className="navigation-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
+      {sidebarOpen && <button className="navigation-backdrop" aria-label={t('Close navigation')} onClick={() => setSidebarOpen(false)} />}
       <aside className="sidebar" id="student-navigation">
         <a className="brand" href="#dashboard" onClick={(event) => { event.preventDefault(); setActivePage('Dashboard'); setSidebarOpen(false); }}>
           <span className="brand-mark"><GraduationCap size={26} /></span>
-          <span className="brand-copy"><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>Student Management System</small></span>
+          <span className="brand-copy"><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>{t('Student Management System')}</small></span>
         </a>
-        <p className="sidebar-caption">STUDENT PORTAL</p>
-        <nav className="side-nav" aria-label="Student navigation">
+        <p className="sidebar-caption">{t('STUDENT PORTAL')}</p>
+        <nav className="side-nav" aria-label={t('Student navigation')}>
           {NAV_ITEMS.map(({ label, icon: Icon }) => (
             <button key={label} className={`nav-item ${activePage === label ? 'active' : ''}`} aria-current={activePage === label ? 'page' : undefined} onClick={() => { setActivePage(label); setEditingRegistration(false); setNotice(null); setSidebarOpen(false); }}>
-              <Icon size={19} /><span>{label}</span>
+              <Icon size={19} /><span>{t(label)}</span>
             </button>
           ))}
-          <button className="nav-item logout-item" onClick={handleLogout} disabled={loggingOut}><LogOut size={19} /><span>{loggingOut ? 'Logging out…' : 'Logout'}</span></button>
+          <button className="nav-item logout-item" onClick={handleLogout} disabled={loggingOut}><LogOut size={19} /><span>{loggingOut ? t('Logging out…') : t('Logout')}</span></button>
         </nav>
-        <div className="sidebar-footer"><ShieldCheck size={16} /><span>Secure student portal</span></div>
+        <div className="sidebar-footer"><ShieldCheck size={16} /><span>{t('Secure student portal')}</span></div>
       </aside>
 
       <main className="main-area">
         <header className="topbar">
-          <button className="menu-toggle" type="button" aria-label={sidebarOpen ? 'Close student navigation' : 'Open student navigation'} aria-controls="student-navigation" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((open) => !open)}><Menu size={21} /></button>
-          <div className="topbar-page-title"><span>Student portal</span><strong>{activePage}</strong></div>
-          <div className="welcome-user"><span className="top-avatar"><UserRound size={20} /></span><span><strong>{studentName ? `Welcome, ${studentName}` : 'Welcome'}</strong><small>{session.student?.studentId || session.student?.email || ''}</small></span></div>
+          <button className="menu-toggle" type="button" aria-label={t(sidebarOpen ? 'Close navigation menu' : 'Open navigation menu')} aria-controls="student-navigation" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((open) => !open)}><Menu size={21} /></button>
+          <div className="topbar-page-title"><span>{t('Student portal')}</span><strong>{t(activePage)}</strong></div>
+          <div className="topbar-actions">
+            <div className="welcome-user"><span className="top-avatar"><UserRound size={20} /></span><span><strong>{studentName ? `${t('Welcome')}, ${studentName}` : t('Welcome')}</strong><small>{session.student?.studentId || session.student?.email || ''}</small></span></div>
+          </div>
         </header>
 
         <div className="page-content">
           <section className="student-page-intro">
-            <div><p>{activePage === 'Dashboard' ? 'YOUR UNIVERSITY PROFILE' : 'STUDENT PORTAL'}</p><h1>{activePage === 'Dashboard' ? 'Registration overview' : activePage}</h1><span>{activePage === 'Dashboard' ? 'Your registration status and account information at a glance.' : 'Manage your student information securely.'}</span></div>
+            <div><p>{t(activePage === 'Dashboard' ? 'YOUR UNIVERSITY PROFILE' : 'STUDENT PORTAL')}</p><h1>{t(activePage === 'Dashboard' ? 'Registration overview' : activePage)}</h1><span>{t(activePage === 'Dashboard' ? 'Your registration status and account information at a glance.' : 'Manage your student information securely.')}</span></div>
             <span className="student-page-intro-icon"><GraduationCap size={23} /></span>
           </section>
 
-          {notice && <div className={`notice ${notice.type}-notice`} role={notice.type === 'error' ? 'alert' : 'status'}><span>{notice.text}</span><button aria-label="Dismiss message" onClick={() => setNotice(null)}><X size={16} /></button></div>}
+          {notice && <div className={`notice ${notice.type}-notice`} role={notice.type === 'error' ? 'alert' : 'status'}><span>{t(notice.text)}</span><button aria-label={t('Dismiss message')} onClick={() => setNotice(null)}><X size={16} /></button></div>}
 
           {activePage === 'Dashboard' && (
             <div className="dashboard-layout">
-              <section className="stats-grid" aria-label="Student statistics">
-                <StatCard label="Total Students" value={totalCount} icon={UsersRound} tone="blue" />
-                <StatCard label="Registered" value={registeredCount} icon={CheckCircle2} tone="green" />
-                <StatCard label="Pending" value={pendingCount} icon={Clock3} tone="amber" />
+              <section className="stats-grid" aria-label={t('Student statistics')}>
+                <StatCard label={t('Total Students')} value={totalCount} icon={UsersRound} tone="blue" />
+                <StatCard label={t('Registered')} value={registeredCount} icon={CheckCircle2} tone="green" />
+                <StatCard label={t('Pending')} value={pendingCount} icon={Clock3} tone="amber" />
               </section>
 
               <section className="panel status-panel">
-                <header className="panel-heading"><CheckCircle2 size={20} /><h2>Registration Status</h2></header>
+                <header className="panel-heading"><CheckCircle2 size={20} /><h2>{t('Registration Status')}</h2></header>
                 {profileError ? (
                   <div className="status-message status-error">
                     <X size={25} />
-                    <div><strong>Registration unavailable</strong><span>{profileError}</span><button className="secondary-button" onClick={() => setProfileRetry((attempt) => attempt + 1)}>Retry</button></div>
+                    <div><strong>{t('Registration unavailable')}</strong><span>{t(profileError)}</span><button className="secondary-button" onClick={() => setProfileRetry((attempt) => attempt + 1)}>{t('Retry')}</button></div>
                   </div>
                 ) : (
                   <div className={`status-message ${registered ? 'is-registered' : 'is-pending'}`}>
                     {registered ? <CheckCircle2 size={28} /> : <Clock3 size={28} />}
-                    <div><strong>{displayStatus(registrationStatus)}</strong><span>{registered ? 'Your registration is complete.' : profile ? 'Your registration is awaiting completion or approval.' : 'No registration record was found. Contact the registrar for assistance.'}</span></div>
+                    <div><strong>{t(displayStatus(registrationStatus))}</strong><span>{t(registered ? 'Your registration is complete.' : profile ? 'Your registration is awaiting completion or approval.' : 'No registration record was found. Contact the registrar for assistance.')}</span></div>
                   </div>
                 )}
               </section>
 
               <section className="panel registration-meta">
-                <header className="panel-heading"><School size={20} /><h2>Registration Details</h2></header>
+                <header className="panel-heading"><School size={20} /><h2>{t('Registration Details')}</h2></header>
                 <div className="registration-meta-content">
-                  <div><span>Registration date</span><strong>{formatDate(profile?.registrationDate || profile?.registeredAt || profile?.createdAt)}</strong></div>
-                  <div><span>Student account</span><strong>{session.student?.studentId || session.student?.email || '—'}</strong></div>
+                  <div><span>{t('Registration date')}</span><strong>{formatDate(profile?.registrationDate || profile?.registeredAt || profile?.createdAt)}</strong></div>
+                  <div><span>{t('Student account')}</span><strong>{session.student?.studentId || session.student?.email || '—'}</strong></div>
                 </div>
               </section>
 
             </div>
           )}
 
+          {activePage === 'My Information' && (
+            <section className="panel registration-panel" aria-labelledby="student-information-title">
+              <header className="panel-heading"><UserRound size={20} /><h2 id="student-information-title">{t('My Information')}</h2></header>
+              {loadingStudentInformation ? (
+                <div className="registration-empty"><span className="loader" />{t('Loading your information…')}</div>
+              ) : studentInformationError ? (
+                <div className="registration-empty error-state" role="alert">
+                  <span>{t(studentInformationError)}</span>
+                  <button className="secondary-button" onClick={() => setProfileRetry((attempt) => attempt + 1)}>{t('Retry')}</button>
+                </div>
+              ) : !studentInformation ? (
+                <div className="registration-empty">{t('Student information is unavailable.')}</div>
+              ) : (
+                <div className="registration-view-grid">
+                  <InformationDetail label="First Name" value={studentInformation.firstName} />
+                  <InformationDetail label="Last Name" value={studentInformation.lastName} />
+                  <InformationDetail label="Age" value={studentInformation.age} />
+                  <InformationDetail label="Phone Number" value={studentInformation.phoneNumber} />
+                  <InformationDetail label="Year Level" value={studentInformation.yearLevel} />
+                  <InformationDetail label="Department" value={studentInformation.department?.name || studentInformation.departmentName} />
+                  <InformationDetail label="Region" value={studentInformation.region?.name || studentInformation.regionName} />
+                  <InformationDetail label="Zone" value={studentInformation.zone?.name || studentInformation.zoneName} />
+                  <InformationDetail label="Woreda" value={studentInformation.woreda?.name || studentInformation.woredaName} />
+                  <InformationDetail label="Account Status" value={studentInformation.isActive === false ? 'Inactive' : 'Active'} />
+                  <InformationDetail label="Registration Date" value={studentInformation.registrationDate ? formatDate(studentInformation.registrationDate) : null} />
+                </div>
+              )}
+            </section>
+          )}
+
           {activePage === 'My Registration' && (
             <section className="panel registration-panel">
-              <header className="panel-heading"><UserRoundPen size={20} /><h2>{editingRegistration ? 'Edit My Registration' : 'View My Registration'}</h2></header>
+              <header className="panel-heading"><UserRoundPen size={20} /><h2>{t(editingRegistration ? 'Edit My Registration' : 'View My Registration')}</h2></header>
               {loadingProfile ? (
-                <div className="registration-empty"><span className="loader" />Loading your registration…</div>
+                <div className="registration-empty"><span className="loader" />{t('Loading your registration…')}</div>
               ) : profileError ? (
                 <div className="registration-empty error-state" role="alert">
-                  <span>{profileError}</span>
-                  <button className="secondary-button" onClick={() => setProfileRetry((attempt) => attempt + 1)}>Retry loading registration</button>
+                  <span>{t(profileError)}</span>
+                  <button className="secondary-button" onClick={() => setProfileRetry((attempt) => attempt + 1)}>{t('Retry loading registration')}</button>
                 </div>
               ) : !profile ? (
-                <div className="registration-empty">No registration record was found for your student account. Contact the registrar for assistance.</div>
+                <div className="registration-empty">{t('No registration record was found for your student account. Contact the registrar for assistance.')}</div>
               ) : editingRegistration ? (
                 <form className="registration-form" onSubmit={saveRegistration} noValidate>
                   <div className="form-grid">
                     <Field label="First Name"><input autoComplete="given-name" maxLength="80" value={fields.firstName} readOnly /></Field>
                     <Field label="Last Name"><input autoComplete="family-name" maxLength="80" value={fields.lastName} readOnly /></Field>
-                    <Field label="Phone Number" error={registrationErrors.phoneNumber}><input type="tel" autoComplete="tel" inputMode="tel" maxLength="24" value={fields.phoneNumber} onChange={(event) => changeField('phoneNumber', event.target.value)} pattern="[+()0-9. -]{7,24}" title="Enter a phone number containing 7 to 15 digits." aria-invalid={Boolean(registrationErrors.phoneNumber)} required /></Field>
+                    <Field label="Phone Number" error={registrationErrors.phoneNumber}><input type="tel" autoComplete="tel" inputMode="tel" maxLength="24" value={fields.phoneNumber} onChange={(event) => changeField('phoneNumber', event.target.value)} pattern="[+()0-9. -]{7,24}" title={t('Enter a phone number containing 7 to 15 digits.')} aria-invalid={Boolean(registrationErrors.phoneNumber)} required /></Field>
                     <Field label="Department" error={registrationErrors.departmentId}><SelectField value={fields.departmentId} onChange={(value) => changeField('departmentId', value)} disabled={loadingDepartments} placeholder={loadingDepartments ? 'Loading departments…' : 'Select Your Department'} items={departments} invalid={Boolean(registrationErrors.departmentId)} /></Field>
-                    <Field label="Region" error={registrationErrors.regionName}><input type="text" maxLength="80" value={fields.regionName} onChange={(event) => changeField('regionName', event.target.value)} aria-invalid={Boolean(registrationErrors.regionName)} required /></Field>
-                    <Field label="Zone" error={registrationErrors.zoneName}><input type="text" maxLength="80" value={fields.zoneName} onChange={(event) => changeField('zoneName', event.target.value)} aria-invalid={Boolean(registrationErrors.zoneName)} required /></Field>
-                    <Field label="Woreda" error={registrationErrors.woredaName}><input type="text" maxLength="80" value={fields.woredaName} onChange={(event) => changeField('woredaName', event.target.value)} aria-invalid={Boolean(registrationErrors.woredaName)} required /></Field>
+                    <Field label="Region" error={registrationErrors.regionName}><input type="text" maxLength="100" value={fields.regionName} onChange={(event) => changeField('regionName', event.target.value)} aria-invalid={Boolean(registrationErrors.regionName)} required /></Field>
+                    <Field label="Zone" error={registrationErrors.zoneName}><input type="text" maxLength="100" value={fields.zoneName} onChange={(event) => changeField('zoneName', event.target.value)} aria-invalid={Boolean(registrationErrors.zoneName)} required /></Field>
+                    <Field label="Woreda" error={registrationErrors.woredaName}><input type="text" maxLength="100" value={fields.woredaName} onChange={(event) => changeField('woredaName', event.target.value)} aria-invalid={Boolean(registrationErrors.woredaName)} required /></Field>
                   </div>
-                  <div className="form-footer"><p>Update only your own registration. Registration status is managed by the university.</p><div className="registration-actions"><button className="secondary-button" type="button" onClick={() => { setFields(profileFields(profile)); setEditingRegistration(false); setNotice(null); }}>Cancel</button><button className="primary-button submit-button" type="submit" disabled={saving || loadingDepartments}><CheckCircle2 size={17} />{saving ? 'Saving…' : 'Save Changes'}</button></div></div>
+                  <div className="form-footer"><p>{t('Update only your own registration. Registration status is managed by the university.')}</p><div className="registration-actions"><button className="secondary-button" type="button" onClick={() => { setFields(profileFields(profile)); setEditingRegistration(false); setNotice(null); }}>{t('Cancel')}</button><button className="primary-button submit-button" type="submit" disabled={saving || loadingDepartments}><CheckCircle2 size={17} />{saving ? t('Saving…') : t('Save Changes')}</button></div></div>
                 </form>
               ) : (
                 <div className="registration-view">
@@ -518,7 +577,7 @@ function App() {
                     <Detail label="Zone" value={locationName(profile, 'zone')} />
                     <Detail label="Woreda" value={locationName(profile, 'woreda')} />
                   </div>
-                  <div className="registration-view-footer"><button className="primary-button" onClick={() => { setFields(profileFields(profile)); setRegistrationErrors({}); setEditingRegistration(true); setNotice(null); }}><UserRoundPen size={16} />Edit My Registration</button></div>
+                  <div className="registration-view-footer"><button className="primary-button" onClick={() => { setFields(profileFields(profile)); setRegistrationErrors({}); setEditingRegistration(true); setNotice(null); }}><UserRoundPen size={16} />{t('Edit My Registration')}</button></div>
                 </div>
               )}
             </section>
@@ -526,41 +585,40 @@ function App() {
 
           {activePage === 'Settings' && (
             <section className="panel settings-panel">
-              <header className="panel-heading"><Settings size={20} /><h2>Settings</h2></header>
+              <header className="panel-heading"><Settings size={20} /><h2>{t('Settings')}</h2></header>
               <div className="settings-content">
                 <section className="settings-section">
-                  <h3>Account information</h3>
-                  <p>Update the username associated with your signed-in account.</p>
+                  <h3>{t('Account information')}</h3>
+                  <p>{t('Update the username associated with your signed-in account.')}</p>
                   <form className="settings-form" onSubmit={saveAccount}>
-                    <label className="form-field"><span>Username<b aria-hidden="true">*</b></span><input type="text" autoComplete="username" maxLength={80} value={accountUsername} onChange={(event) => setAccountUsername(event.target.value)} required /></label>
+                    <label className="form-field"><span>{t('Username')}<b aria-hidden="true">*</b></span><input type="text" autoComplete="username" maxLength={80} value={accountUsername} onChange={(event) => setAccountUsername(event.target.value)} required /></label>
                     <div className="settings-form-actions">
-                      <button className="primary-button" type="submit" disabled={savingSettings}>{savingSettings ? 'Saving…' : 'Save account information'}</button>
-                      <button className="secondary-button" type="button" onClick={() => { setAccountUsername(session.student?.username || ''); setNotice(null); }} disabled={savingSettings}>Cancel</button>
+                      <button className="primary-button" type="submit" disabled={savingSettings}>{savingSettings ? t('Saving…') : t('Save account information')}</button>
+                      <button className="secondary-button" type="button" onClick={() => { setAccountUsername(session.student?.username || ''); setNotice(null); }} disabled={savingSettings}>{t('Cancel')}</button>
                     </div>
                   </form>
                 </section>
                 <section className="settings-section">
-                  <h3>Change password</h3>
-                  <p>Choose a password between 4 and 8 characters.</p>
+                  <h3>{t('Change password')}</h3>
+                  <p>{t('Choose a password with at least 12 characters and no more than 72 UTF-8 bytes.')}</p>
                   <form className="settings-form" onSubmit={changePassword}>
-                    <label className="form-field"><span>Current password<b aria-hidden="true">*</b></span><input name="currentPassword" type="password" autoComplete="current-password" minLength={4} maxLength={8} required /></label>
-                    <label className="form-field"><span>New password<b aria-hidden="true">*</b></span><input name="newPassword" type="password" autoComplete="new-password" minLength={4} maxLength={8} required /></label>
+                    <label className="form-field"><span>{t('Current password')}<b aria-hidden="true">*</b></span><input name="currentPassword" type="password" autoComplete="current-password" required /></label>
+                    <label className="form-field"><span>{t('New password')}<b aria-hidden="true">*</b></span><input name="newPassword" type="password" autoComplete="new-password" minLength={12} maxLength={72} required /></label>
                     <div className="settings-form-actions">
-                      <button className="primary-button" type="submit" disabled={changingPassword}>{changingPassword ? 'Updating…' : 'Change password'}</button>
-                      <button className="secondary-button" type="button" onClick={(event) => { event.currentTarget.form.reset(); setNotice(null); }} disabled={changingPassword}>Cancel</button>
+                      <button className="primary-button" type="submit" disabled={changingPassword}>{changingPassword ? t('Updating…') : t('Change password')}</button>
+                      <button className="secondary-button" type="button" onClick={(event) => { event.currentTarget.form.reset(); setNotice(null); }} disabled={changingPassword}>{t('Cancel')}</button>
                     </div>
                   </form>
                 </section>
                 <section className="settings-section account-settings">
-                  <h3>Account settings</h3>
+                  <h3>{t('Account settings')}</h3>
                   <p>Mekdela Amba Campus Gubae · መቅደላ አምባ ግቢ ጉባኤ · {departmentName(profile)}</p>
-                  <button className="secondary-button" onClick={() => setActivePage('My Registration')}><UserRoundPen size={16} />Update student information</button>
+                  <button className="secondary-button" onClick={() => setActivePage('My Registration')}><UserRoundPen size={16} />{t('Update student information')}</button>
                 </section>
               </div>
             </section>
           )}
 
-          <footer className="page-footer">MEKDELA AMBA UNIVERSITY <span>·</span> STUDENT REGISTRATION SYSTEM</footer>
         </div>
       </main>
     </div>
@@ -572,21 +630,29 @@ function StatCard({ label, value, icon: Icon, tone }) {
 }
 
 function Field({ label, error, children }) {
+  const { t } = useTranslation();
   const errorId = `field-error-${label.toLowerCase().replaceAll(' ', '-')}`;
   const control = error ? React.cloneElement(children, { 'aria-describedby': errorId }) : children;
-  return <label className={`form-field ${error ? 'has-error' : ''}`}><span>{label}<b aria-hidden="true">*</b></span>{control}{error && <small id={errorId} className="field-error">{error}</small>}</label>;
+  return <label className={`form-field ${error ? 'has-error' : ''}`}><span>{t(label)}<b aria-hidden="true">*</b></span>{control}{error && <small id={errorId} className="field-error">{t(error)}</small>}</label>;
 }
 
 function Detail({ label, value }) {
-  return <div className="registration-detail"><span>{label}</span><strong>{value || '—'}</strong></div>;
+  const { t } = useTranslation();
+  return <div className="registration-detail"><span>{t(label)}</span><strong>{value || '—'}</strong></div>;
+}
+
+function InformationDetail({ label, value }) {
+  const { t } = useTranslation();
+  return <div className="registration-detail"><span>{t(label)}</span><strong>{value == null || value === '' ? t('Not provided') : value}</strong></div>;
 }
 
 function SelectField({ value, onChange, disabled, placeholder, items, invalid = false, ...accessibility }) {
+  const { t } = useTranslation();
   return (
     <span className="select-control">
       <select value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} aria-invalid={invalid} required {...accessibility}>
-        <option value="">{placeholder}</option>
-        {items.map((item) => <option key={item.id} value={item.id} disabled={item.isActive === false && String(item.id) !== String(value)}>{item.name}{item.isActive === false ? ' (Inactive)' : ''}</option>)}
+        <option value="">{t(placeholder)}</option>
+        {items.map((item) => <option key={item.id} value={item.id} disabled={item.isActive === false && String(item.id) !== String(value)}>{item.name}{item.isActive === false ? ` (${t('Inactive')})` : ''}</option>)}
       </select>
       <ChevronDown size={16} />
     </span>
