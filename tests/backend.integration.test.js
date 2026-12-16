@@ -1,0 +1,729 @@
+import 'dotenv/config';
+import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
+import test from 'node:test';
+import request from 'supertest';
+
+const integrationConfigured = Boolean(
+  process.env.TEST_DATABASE_URL
+  && process.env.TEST_ADMIN_USERNAME
+  && process.env.TEST_ADMIN_PASSWORD
+  && process.env.TEST_SESSION_SECRET,
+);
+
+if (integrationConfigured) {
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+  process.env.SESSION_SECRET = process.env.TEST_SESSION_SECRET;
+}
+
+const [{ default: app }, databaseModule] = await Promise.all([
+  import('../server/app.js'),
+  import('../server/db.js'),
+]);
+const database = databaseModule.pool;
+const expectedDepartments = [
+  'Animal Science',
+  'Plant Science',
+  'Natural Resource Management',
+  'Agricultural Economics',
+  'Horticulture',
+  'Rural Development and Agricultural Extension',
+  'Forestry',
+  'Agribusiness',
+  'Computer Science',
+  'Information Technology (IT)',
+  'Software Engineering',
+  'Biology',
+  'Chemistry',
+  'Physics',
+  'Mathematics',
+  'Statistics',
+  'Geology',
+  'Sport Science',
+];
+
+test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
+  skip: integrationConfigured ? false : 'Set TEST_DATABASE_URL, TEST_ADMIN_USERNAME/PASSWORD, and TEST_SESSION_SECRET to run against the dedicated test database.',
+}, async () => {
+  const databaseName = process.env.TEST_DATABASE_NAME || 'student_registration';
+  const identity = await database.query('SELECT current_database() AS name');
+  assert.equal(identity.rows[0].name, databaseName, 'integration tests must use the dedicated student_registration database');
+
+  const migrationResult = await database.query(
+    'SELECT version FROM schema_migrations ORDER BY version',
+  );
+  assert.ok(migrationResult.rows.some((row) => row.version === '001_initial_schema.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '002_department_management.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '003_contact_messages.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '004_user_management.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '005_admin_profile.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '006_student_usernames.sql'));
+
+  const publicDepartments = await request(app).get('/api/departments').expect(200);
+  const departmentNames = publicDepartments.body.items.map((department) => department.name);
+  assert.equal(departmentNames.length, 18);
+  assert.equal(new Set(departmentNames.map((name) => name.toLocaleLowerCase())).size, 18);
+  assert.deepEqual([...departmentNames].sort(), [...expectedDepartments].sort());
+  assert.ok(publicDepartments.body.items.every((department) => department.isActive));
+
+  const prefix = randomBytes(5).toString('hex');
+  const firstName = `Test${prefix}`;
+  const phoneNumber = `+1555${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`;
+  const password = 'T3st!77';
+  const admin = request.agent(app);
+  const student = request.agent(app);
+  let departmentId;
+  let inactiveDepartmentId;
+  let deletableDepartmentId;
+  let contactMessageId;
+  let regionId;
+  let mismatchedRegionId;
+  let zoneId;
+  let woredaId;
+  let studentId;
+  let duplicateNameStudentId;
+  let publicStudentId;
+  let newLocationStudentId;
+  let newRegionId;
+  let newZoneId;
+  let newWoredaId;
+  let originalAdminProfile;
+  const unifiedAdmin = request.agent(app);
+  const publicStudent = request.agent(app);
+
+  try {
+    await request(app)
+      .post('/api/auth/admin/login')
+      .send({ username: process.env.TEST_ADMIN_USERNAME, password: 'wrong-password' })
+      .expect(401);
+
+    await admin
+      .post('/api/auth/admin/login')
+      .send({ username: process.env.TEST_ADMIN_USERNAME, password: process.env.TEST_ADMIN_PASSWORD })
+      .expect(200);
+    await request(app)
+      .post('/api/auth/login')
+      .send({ identifier: process.env.TEST_ADMIN_USERNAME, password: 'wrong-password' })
+      .expect(401);
+    const unifiedAdminLogin = await unifiedAdmin
+      .post('/api/auth/login')
+      .send({ identifier: process.env.TEST_ADMIN_USERNAME, password: process.env.TEST_ADMIN_PASSWORD })
+      .expect(200);
+    assert.equal(unifiedAdminLogin.body.user.role, 'admin');
+    assert.equal((await unifiedAdmin.get('/api/auth/me').expect(200)).body.user.role, 'admin');
+    await unifiedAdmin.get('/api/student/dashboard').expect(403);
+    await unifiedAdmin.post('/api/auth/logout').expect(204);
+    assert.equal((await unifiedAdmin.get('/api/auth/me').expect(200)).body.user, null);
+
+    const contactSubmission = await request(app)
+      .post('/api/contact/messages')
+      .send({
+        fullName: `Contact ${firstName}`,
+        email: `${prefix}@example.test`,
+        subject: 'Integration contact test',
+        message: 'This temporary test message must be removed after the test.',
+      })
+      .expect(201);
+    contactMessageId = contactSubmission.body.item.id;
+    assert.match(contactSubmission.body.message, /recorded/i);
+    assert.match(contactSubmission.body.message, /not been emailed/i);
+    const inbox = await admin.get('/api/admin/contact-messages').expect(200);
+    assert.ok(inbox.body.items.some((item) => item.id === contactMessageId));
+
+    await request(app).get('/api/admin/students').expect(401);
+    await request(app).get('/api/admin/users').expect(401);
+    await request(app).get('/api/admin/users/summary').expect(401);
+    await request(app).get('/api/admin/settings/profile').expect(401);
+    await request(app).put('/api/admin/settings/profile').send({
+      firstName: 'Unauthorized',
+      lastName: 'Update',
+      username: 'unauthorized',
+    }).expect(401);
+    await request(app).put('/api/auth/admin/password').send({
+      currentPassword: 'wrongpass',
+      newPassword: 'New!234',
+    }).expect(401);
+    await request(app).get('/api/admin/departments').expect(401);
+    await request(app).get('/api/admin/contact-messages').expect(401);
+    await request(app)
+      .post('/api/contact/messages')
+      .send({ fullName: 'Test Sender', email: 'invalid', subject: 'Question', message: 'Hello' })
+      .expect(400);
+    await request(app)
+      .post('/api/contact/messages')
+      .send({ fullName: 'Test Sender', email: 'sender@example.test', subject: 'Question', message: 'Hello', website: 'bot' })
+      .expect(400);
+    await request(app)
+      .post('/api/admin/departments')
+      .send({ name: 'Unauthorized Test Department' })
+      .expect(401);
+    await request(app)
+      .post('/api/admin/departments')
+      .send({ name: '' })
+      .expect(401);
+
+    const adminProfileResult = await admin.get('/api/admin/settings/profile').expect(200);
+    originalAdminProfile = adminProfileResult.body.profile;
+    assert.equal(adminProfileResult.body.profile.role, 'admin');
+    assert.equal(JSON.stringify(adminProfileResult.body).includes('password_hash'), false);
+    const savedAdminProfile = await admin.put('/api/admin/settings/profile').send({
+      firstName: `Admin${prefix}`,
+      lastName: 'Integration',
+      username: originalAdminProfile.username,
+      role: 'student',
+    }).expect(400);
+    assert.ok(savedAdminProfile.body.message);
+    const updatedAdminProfile = await admin.put('/api/admin/settings/profile').send({
+      firstName: `Admin${prefix}`,
+      lastName: 'Integration',
+      username: originalAdminProfile.username,
+    }).expect(200);
+    assert.equal(updatedAdminProfile.body.profile.firstName, `Admin${prefix}`);
+    assert.equal((await admin.get('/api/admin/settings/profile').expect(200)).body.profile.lastName, 'Integration');
+    await admin
+      .post('/api/admin/departments')
+      .send({ name: `Integration Department ${prefix}`, isActive: true })
+      .expect(201)
+      .then((response) => { departmentId = response.body.item.id; });
+    assert.ok((await request(app).get('/api/departments').expect(200)).body.items
+      .some((department) => department.id === departmentId));
+    const listedDepartments = await admin.get('/api/admin/departments').expect(200);
+    assert.ok(listedDepartments.body.items.some((department) => (
+      department.id === departmentId && department.createdAt && department.updatedAt
+    )));
+    await admin
+      .post('/api/admin/departments')
+      .send({ name: '' })
+      .expect(400);
+    await admin
+      .post('/api/admin/departments')
+      .send({ name: `integration department ${prefix}` })
+      .expect(409);
+    const renamedDepartment = await admin
+      .put(`/api/admin/departments/${departmentId}`)
+      .send({ name: `Renamed Integration Department ${prefix}` })
+      .expect(200);
+    assert.equal(renamedDepartment.body.item.name, `Renamed Integration Department ${prefix}`);
+    assert.ok((await request(app).get('/api/departments').expect(200)).body.items
+      .some((department) => department.name === `Renamed Integration Department ${prefix}`));
+    await admin
+      .put(`/api/admin/departments/${departmentId}`)
+      .send({ name: 'animal science' })
+      .expect(409);
+    await admin
+      .post('/api/admin/departments')
+      .send({ name: `Delete Candidate ${prefix}` })
+      .expect(201)
+      .then((response) => { deletableDepartmentId = response.body.item.id; });
+    await request(app).delete(`/api/admin/departments/${deletableDepartmentId}`).expect(401);
+    await admin.delete(`/api/admin/departments/${deletableDepartmentId}`).expect(204);
+    deletableDepartmentId = null;
+    await admin.delete('/api/admin/departments/not-a-uuid').expect(400);
+    const inactiveDepartment = await admin
+      .post('/api/admin/departments')
+      .send({ name: `Inactive Integration Department ${prefix}` })
+      .expect(201);
+    inactiveDepartmentId = inactiveDepartment.body.item.id;
+    await admin
+      .patch(`/api/admin/departments/${inactiveDepartmentId}/status`)
+      .send({ isActive: false })
+      .expect(200)
+      .then((response) => assert.equal(response.body.item.isActive, false));
+    const activeDepartments = await request(app).get('/api/departments').expect(200);
+    assert.equal(activeDepartments.body.items.some((department) => department.id === inactiveDepartmentId), false);
+    await admin
+      .patch(`/api/admin/departments/${inactiveDepartmentId}/status`)
+      .send({ isActive: true })
+      .expect(200)
+      .then((response) => assert.equal(response.body.item.isActive, true));
+    const reactivatedDepartments = await request(app).get('/api/departments').expect(200);
+    assert.ok(reactivatedDepartments.body.items.some((department) => department.id === inactiveDepartmentId));
+    await admin
+      .patch(`/api/admin/departments/${inactiveDepartmentId}/status`)
+      .send({ isActive: false })
+      .expect(200);
+
+    await admin
+      .post('/api/admin/locations/regions')
+      .send({ name: `Integration Region ${prefix}` })
+      .expect(201)
+      .then((response) => { regionId = response.body.item.id; });
+    await admin
+      .post('/api/admin/locations/regions')
+      .send({ name: `Mismatched Region ${prefix}` })
+      .expect(201)
+      .then((response) => { mismatchedRegionId = response.body.item.id; });
+    await admin
+      .post('/api/admin/locations/zones')
+      .send({ name: `Integration Zone ${prefix}`, regionId })
+      .expect(201)
+      .then((response) => { zoneId = response.body.item.id; });
+    await admin
+      .post('/api/admin/locations/woredas')
+      .send({ name: `Integration Woreda ${prefix}`, zoneId })
+      .expect(201)
+      .then((response) => { woredaId = response.body.item.id; });
+
+    const publicRegions = await request(app).get('/api/locations/regions').expect(200);
+    assert.ok(publicRegions.body.items.some((region) => region.id === regionId));
+    const publicZones = await request(app).get('/api/locations/zones').query({ regionId }).expect(200);
+    assert.ok(publicZones.body.items.some((zone) => zone.id === zoneId));
+    const publicWoredas = await request(app).get('/api/locations/woredas').query({ zoneId }).expect(200);
+    assert.ok(publicWoredas.body.items.some((woreda) => woreda.id === woredaId));
+
+    const registration = {
+      firstName,
+      lastName: 'Test Student',
+      phoneNumber,
+      departmentId,
+      regionId,
+      zoneId,
+      woredaId,
+      password,
+    };
+    const publicRegistration = {
+      firstName: `Public${prefix}`,
+      lastName: registration.lastName,
+      phoneNumber: `+1444${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`,
+      departmentId,
+      regionName: `Integration Region ${prefix}`.toLowerCase(),
+      zoneName: `Integration Zone ${prefix}`.toLowerCase(),
+      woredaName: `Integration Woreda ${prefix}`.toLowerCase(),
+      password,
+    };
+    const newLocationRegistration = await request(app)
+      .post('/api/auth/register')
+      .send({
+        ...publicRegistration,
+        firstName: `NewLocation${prefix}`,
+        phoneNumber: `+1333${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`,
+        regionName: `New Region ${prefix}`,
+        zoneName: `New Zone ${prefix}`,
+        woredaName: `New Woreda ${prefix}`,
+      })
+      .expect(201);
+    newLocationStudentId = newLocationRegistration.body.student.id;
+    newRegionId = newLocationRegistration.body.student.regionId;
+    newZoneId = newLocationRegistration.body.student.zoneId;
+    newWoredaId = newLocationRegistration.body.student.woredaId;
+    assert.ok(newRegionId && newZoneId && newWoredaId);
+    assert.equal(
+      Number((await database.query(
+        'SELECT count(*)::int AS count FROM regions WHERE lower(name) = lower($1)',
+        [`New Region ${prefix}`],
+      )).rows[0].count),
+      1,
+    );
+    await request(app)
+      .post('/api/auth/register')
+      .send({ ...publicRegistration, role: 'admin' })
+      .expect(400);
+    const publicCreated = await request(app)
+      .post('/api/auth/register')
+      .send(publicRegistration)
+      .expect(201);
+    publicStudentId = publicCreated.body.student.id;
+    assert.ok(publicCreated.body.student.username);
+    assert.equal(publicCreated.body.student.regionId, regionId);
+    assert.equal(publicCreated.body.student.zoneId, zoneId);
+    assert.equal(publicCreated.body.student.woredaId, woredaId);
+    assert.equal(publicCreated.headers['set-cookie'], undefined);
+    assert.equal(JSON.stringify(publicCreated.body).includes('password_hash'), false);
+
+    const userSummary = await admin.get('/api/admin/users/summary').expect(200);
+    assert.ok(userSummary.body.summary.totalUsers >= 2);
+    assert.ok(userSummary.body.summary.totalStudents >= 1);
+    assert.ok(userSummary.body.summary.activeUsers >= 1);
+    const userList = await admin.get('/api/admin/users').query({
+      page: 1,
+      pageSize: 1,
+      search: publicRegistration.firstName,
+      role: 'student',
+      status: 'active',
+      departmentId,
+      sortBy: 'firstName',
+      sortOrder: 'asc',
+    }).expect(200);
+    assert.equal(userList.body.total, 1);
+    assert.equal(userList.body.items[0].username, publicCreated.body.student.username);
+    assert.equal(userList.body.items[0].role, 'student');
+    assert.equal(userList.body.items[0].isActive, true);
+    assert.equal(JSON.stringify(userList.body).includes('password_hash'), false);
+    const userDetails = await admin.get(`/api/admin/users/student/${publicStudentId}`).expect(200);
+    assert.equal(userDetails.body.user.region.name, `Integration Region ${prefix}`);
+    assert.equal(userDetails.body.user.isActive, true);
+    assert.equal(JSON.stringify(userDetails.body).includes('password_hash'), false);
+
+    await request(app)
+      .post('/api/auth/register')
+      .send(publicRegistration)
+      .expect(409);
+    assert.equal((await request(app).get('/api/auth/me').expect(200)).body.user, null);
+    await publicStudent
+      .post('/api/auth/login')
+      .send({ identifier: publicRegistration.firstName, password: 'wrong-password' })
+      .expect(401);
+    const unifiedStudentLogin = await publicStudent
+      .post('/api/auth/login')
+      .send({ identifier: publicRegistration.firstName, password })
+      .expect(200);
+    await publicStudent.get('/api/admin/users').expect(403);
+    await publicStudent.get('/api/admin/settings/profile').expect(403);
+    await publicStudent.get('/api/admin/departments').expect(403);
+    await publicStudent.post('/api/admin/departments').send({
+      name: `Unauthorized Department ${prefix}`,
+    }).expect(403);
+    await publicStudent.delete(`/api/admin/departments/${departmentId}`).expect(403);
+    assert.equal(unifiedStudentLogin.body.user.role, 'student');
+    assert.equal(unifiedStudentLogin.body.user.username, publicCreated.body.student.username);
+    assert.equal((await publicStudent.get('/api/auth/me').expect(200)).body.user.role, 'student');
+    await publicStudent.get('/api/admin/students').expect(403);
+    await publicStudent.get('/api/student/dashboard').expect(200);
+    await publicStudent.post('/api/auth/logout').expect(204);
+    assert.equal((await publicStudent.get('/api/auth/me').expect(200)).body.user, null);
+
+    await admin.post('/api/admin/students').send({
+      ...registration,
+      departmentId: inactiveDepartmentId,
+    }).expect(400);
+
+    const created = await admin.post('/api/admin/students').send(registration).expect(201);
+    studentId = created.body.student.id;
+    assert.equal(created.body.student.phoneNumber, phoneNumber);
+    assert.equal(created.body.student.departmentName, `Renamed Integration Department ${prefix}`);
+    const departmentRename = await admin.put(`/api/admin/departments/${departmentId}`).send({
+      name: `Final Department Name ${prefix}`,
+      isActive: true,
+    }).expect(200);
+    assert.equal(departmentRename.body.item.isActive, true);
+    const linkedStudent = await admin.get(`/api/admin/students/${studentId}`).expect(200);
+    assert.equal(linkedStudent.body.student.departmentId, departmentId);
+    assert.equal(linkedStudent.body.student.departmentName, `Final Department Name ${prefix}`);
+    assert.ok((await request(app).get('/api/departments').expect(200)).body.items
+      .some((department) => department.name === `Final Department Name ${prefix}`));
+    assert.equal(JSON.stringify(created.body).includes('password_hash'), false);
+
+    await admin.post('/api/admin/students').send({
+      ...registration,
+      firstName: `${firstName}Other`,
+    }).expect(409);
+
+    await admin.post('/api/admin/students').send({
+      ...registration,
+      phoneNumber: `+1777${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`,
+      regionId: mismatchedRegionId,
+    }).expect(400);
+
+    await request(app)
+      .post('/api/auth/student/login')
+      .send({ identifier: firstName, password: 'wrong-password' })
+      .expect(401);
+
+    await student
+      .post('/api/auth/student/login')
+      .send({ identifier: firstName, password })
+      .expect(200);
+    const studentAccount = await student.get('/api/auth/student/me').expect(200);
+    const originalUsername = studentAccount.body.student.username;
+    const updatedUsername = `User${prefix}`;
+    const updatedAccount = await student.put('/api/auth/student/account')
+      .send({ username: ` ${updatedUsername} ` })
+      .expect(200);
+    assert.equal(updatedAccount.body.student.username, updatedUsername);
+    assert.equal((await student.get('/api/auth/student/me').expect(200)).body.student.username, updatedUsername);
+    const usernameLogin = request.agent(app);
+    await usernameLogin.post('/api/auth/student/login')
+      .send({ identifier: updatedUsername, password })
+      .expect(200);
+    const usernameProfile = await usernameLogin.get('/api/student/profile').expect(200);
+    assert.equal(usernameProfile.body.profile.username, updatedUsername);
+    await usernameLogin.post('/api/auth/student/logout').expect(204);
+    const unifiedUsernameLogin = request.agent(app);
+    const unifiedUsername = await unifiedUsernameLogin.post('/api/auth/login')
+      .send({ identifier: updatedUsername, password })
+      .expect(200);
+    assert.equal(unifiedUsername.body.user.username, updatedUsername);
+    await unifiedUsernameLogin.post('/api/auth/logout').expect(204);
+    const secondPhone = `+1666${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`;
+    const secondStudent = await admin.post('/api/admin/students').send({
+      ...registration,
+      phoneNumber: secondPhone,
+    }).expect(201);
+    duplicateNameStudentId = secondStudent.body.student.id;
+    const duplicateStudent = request.agent(app);
+    await duplicateStudent.post('/api/auth/student/login')
+      .send({ identifier: secondStudent.body.student.username, password })
+      .expect(200);
+    await duplicateStudent.put('/api/auth/student/account')
+      .send({ username: originalUsername.toUpperCase() })
+      .expect(409);
+    await duplicateStudent.post('/api/auth/student/logout').expect(204);
+    await request(app)
+      .post('/api/auth/student/login')
+      .send({ identifier: firstName, password })
+      .expect(409);
+
+    const filtered = await admin
+      .get('/api/admin/students')
+      .query({
+        page: 1,
+        pageSize: 10,
+        search: firstName,
+        departmentId,
+        sortBy: 'firstName',
+        sortOrder: 'asc',
+      })
+      .expect(200);
+    assert.equal(filtered.body.total, 2);
+    assert.equal(filtered.body.items.length, 2);
+    assert.ok(filtered.body.items[0].registrationDate);
+    assert.equal(filtered.body.items[0].departmentId, departmentId);
+    assert.equal(filtered.body.items[0].region.name, `Integration Region ${prefix}`);
+    assert.equal(filtered.body.items[0].zone.name, `Integration Zone ${prefix}`);
+    assert.equal(filtered.body.items[0].woreda.name, `Integration Woreda ${prefix}`);
+    const firstStudentPage = await admin.get('/api/admin/students').query({
+      page: 1,
+      pageSize: 1,
+      search: firstName,
+      departmentId,
+      sortBy: 'firstName',
+      sortOrder: 'asc',
+    }).expect(200);
+    const secondStudentPage = await admin.get('/api/admin/students').query({
+      page: 2,
+      pageSize: 1,
+      search: firstName,
+      departmentId,
+      sortBy: 'firstName',
+      sortOrder: 'asc',
+    }).expect(200);
+    assert.equal(firstStudentPage.body.total, 2);
+    assert.equal(firstStudentPage.body.items.length, 1);
+    assert.equal(secondStudentPage.body.items.length, 1);
+    assert.notEqual(firstStudentPage.body.items[0].id, secondStudentPage.body.items[0].id);
+    assert.equal((await admin.get('/api/admin/students').query({
+      search: phoneNumber,
+      departmentId,
+    }).expect(200)).body.total, 1);
+
+    const detail = await admin.get(`/api/admin/students/${studentId}`).expect(200);
+    assert.equal(detail.body.student.id, studentId);
+    assert.equal(detail.body.student.departmentId, departmentId);
+    assert.equal(detail.body.student.region.name, `Integration Region ${prefix}`);
+    assert.equal(detail.body.student.zone.name, `Integration Zone ${prefix}`);
+    assert.equal(detail.body.student.woreda.name, `Integration Woreda ${prefix}`);
+    assert.ok(detail.body.student.registrationDate);
+    assert.equal(detail.body.student.registrationStatus, 'Registered');
+    assert.equal(JSON.stringify(detail.body).includes('password_hash'), false);
+
+    const updatedStudent = await admin.put(`/api/admin/students/${studentId}`).send({
+      firstName,
+      lastName: registration.lastName,
+      phoneNumber,
+      departmentId,
+      regionId,
+      zoneId,
+      woredaId,
+      registrationStatus: 'Registered',
+    }).expect(200);
+    assert.equal(updatedStudent.body.student.registrationStatus, 'Registered');
+
+    const dashboard = await admin.get('/api/admin/dashboard/analytics').expect(200);
+    const analytics = dashboard.body.analytics;
+    assert.ok(analytics.departmentStatistics.find((item) => item.id === departmentId)?.studentCount >= 2);
+    assert.ok(analytics.departmentStatistics.find((item) => item.name === 'Animal Science' && item.studentCount === 0));
+    assert.equal(analytics.departmentStatistics.length, 20);
+    const departmentTotals = await admin.get('/api/admin/dashboard/statistics').expect(200);
+    assert.equal(departmentTotals.body.statistics.totalDepartments, 20);
+    assert.equal(departmentTotals.body.statistics.activeDepartments, 19);
+    assert.equal(departmentTotals.body.statistics.inactiveDepartments, 1);
+    assert.ok(analytics.regionStatistics.find((item) => item.id === regionId)?.studentCount >= 2);
+    assert.ok(analytics.recentRegistrations.some((item) => item.id === studentId));
+    assert.ok(analytics.recentRegistrations.some((item) => item.id === duplicateNameStudentId));
+    assert.equal(analytics.registrationTrends.length, 12);
+    assert.ok(analytics.registrationTrends.reduce((sum, item) => sum + item.registrations, 0) >= 2);
+
+    const profile = await student.get('/api/student/profile').expect(200);
+    assert.equal(profile.body.profile.id, studentId);
+    assert.equal(profile.body.profile.departmentId, departmentId);
+    const studentDepartments = await student.get('/api/student/departments').expect(200);
+    assert.ok(studentDepartments.body.items.some((department) => department.id === departmentId));
+    assert.equal(studentDepartments.body.items.some((department) => department.id === inactiveDepartmentId), false);
+    await student.get('/api/admin/students').expect(403);
+    await student.get('/api/admin/contact-messages').expect(403);
+
+    const updatedFirstName = `${firstName}Edited`;
+    const updatedPhone = `+1777${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`;
+    const updatedDepartment = publicDepartments.body.items.find((department) => department.id !== departmentId);
+    assert.ok(updatedDepartment);
+    const profileChanges = {
+      firstName: updatedFirstName,
+      lastName: 'Updated Student',
+      phoneNumber: updatedPhone,
+      departmentId: updatedDepartment.id,
+      regionId: newRegionId,
+      zoneId: newZoneId,
+      woredaId: newWoredaId,
+    };
+    await student.put('/api/student/profile')
+      .send({ ...profileChanges, phoneNumber: secondPhone })
+      .expect(409);
+    await student.put('/api/student/profile')
+      .send({ ...profileChanges, studentId: duplicateNameStudentId })
+      .expect(400);
+    const duplicateStudentProfile = await admin.get(`/api/admin/students/${duplicateNameStudentId}`).expect(200);
+    assert.equal(duplicateStudentProfile.body.student.phoneNumber, secondPhone);
+    const savedProfile = await student.put('/api/student/profile').send(profileChanges).expect(200);
+    assert.deepEqual(
+      Object.fromEntries(Object.keys(profileChanges).map((field) => [field, savedProfile.body.profile[field]])),
+      profileChanges,
+    );
+    const reloadedProfile = await student.get('/api/student/profile').expect(200);
+    assert.deepEqual(
+      Object.fromEntries(Object.keys(profileChanges).map((field) => [field, reloadedProfile.body.profile[field]])),
+      profileChanges,
+    );
+
+    await student
+      .put('/api/auth/student/password')
+      .send({ currentPassword: password, newPassword: 'N3w!777' })
+      .expect(200);
+    await student.post('/api/auth/student/logout').expect(204);
+    await student.get('/api/auth/student/me').expect(401);
+    await student
+      .post('/api/auth/student/login')
+      .send({ identifier: updatedFirstName, password: 'N3w!777' })
+      .expect(200);
+    const persistedProfile = await student.get('/api/student/profile').expect(200);
+    assert.equal(persistedProfile.body.profile.phoneNumber, updatedPhone);
+    assert.equal(persistedProfile.body.profile.departmentId, updatedDepartment.id);
+    assert.equal(persistedProfile.body.profile.regionId, newRegionId);
+    assert.equal(persistedProfile.body.profile.zoneId, newZoneId);
+    assert.equal(persistedProfile.body.profile.woredaId, newWoredaId);
+    await database.query(
+      `UPDATE app_sessions SET expires_at = now() - interval '1 second' WHERE student_id = $1`,
+      [studentId],
+    );
+    await student.get('/api/student/profile').expect(401);
+
+    const initialAdmin = await database.query(
+      'SELECT id FROM admins ORDER BY created_at, id LIMIT 1',
+    );
+    assert.equal(initialAdmin.rowCount, 1);
+    const deleteReferencedDepartment = await admin.delete(`/api/admin/departments/${departmentId}`).expect(409);
+    assert.match(deleteReferencedDepartment.body.message, /deactivate/i);
+    const remainingDepartmentStudents = await database.query(
+      'SELECT count(*)::int AS total FROM students WHERE department_id = $1',
+      [departmentId],
+    );
+    assert.ok(remainingDepartmentStudents.rows[0].total >= 1);
+    const initialAdminId = initialAdmin.rows[0].id;
+    const protectedAdmin = await admin.get(`/api/admin/users/admin/${initialAdminId}`).expect(200);
+    assert.equal(protectedAdmin.body.user.isProtected, true);
+    await admin.patch(`/api/admin/users/admin/${initialAdminId}/status`)
+      .send({ isActive: false })
+      .expect(409);
+    await admin.delete(`/api/admin/users/admin/${initialAdminId}`).expect(409);
+
+    const resetPassword = 'R3set!77';
+    const passwordReset = await admin
+      .post(`/api/admin/users/student/${publicStudentId}/password-reset`)
+      .send({ password: resetPassword })
+      .expect(200);
+    assert.equal(JSON.stringify(passwordReset.body).includes(resetPassword), false);
+    assert.equal(JSON.stringify(passwordReset.body).includes('password_hash'), false);
+    await request(app)
+      .post('/api/auth/login')
+      .send({ identifier: publicRegistration.firstName, password })
+      .expect(401);
+    const activeStudent = request.agent(app);
+    const resetLogin = await activeStudent
+      .post('/api/auth/login')
+      .send({ identifier: publicRegistration.firstName, password: resetPassword })
+      .expect(200);
+    assert.equal(resetLogin.body.user.role, 'student');
+
+    await admin.patch(`/api/admin/users/student/${publicStudentId}/status`)
+      .send({ isActive: false })
+      .expect(200);
+    await activeStudent.get('/api/student/dashboard').expect(401);
+    await request(app)
+      .post('/api/auth/login')
+      .send({ identifier: publicRegistration.firstName, password: resetPassword })
+      .expect(401);
+    await admin.patch(`/api/admin/users/student/${publicStudentId}/status`)
+      .send({ isActive: true })
+      .expect(200);
+    await activeStudent
+      .post('/api/auth/login')
+      .send({ identifier: publicRegistration.firstName, password: resetPassword })
+      .expect(200);
+
+    await admin.delete(`/api/admin/users/student/${duplicateNameStudentId}`).expect(204);
+    duplicateNameStudentId = null;
+
+    const staleAdminSession = request.agent(app);
+    await staleAdminSession.post('/api/auth/login')
+      .send({ identifier: process.env.TEST_ADMIN_USERNAME, password: process.env.TEST_ADMIN_PASSWORD })
+      .expect(200);
+    await admin.put('/api/auth/admin/password').send({
+      currentPassword: process.env.TEST_ADMIN_PASSWORD,
+      newPassword: 'N3w!77',
+    }).expect(200);
+    await staleAdminSession.get('/api/admin/users/summary').expect(401);
+    await request(app).post('/api/auth/login').send({
+      identifier: process.env.TEST_ADMIN_USERNAME,
+      password: process.env.TEST_ADMIN_PASSWORD,
+    }).expect(401);
+    const changedAdminSession = request.agent(app);
+    await changedAdminSession.post('/api/auth/login')
+      .send({ identifier: process.env.TEST_ADMIN_USERNAME, password: 'N3w!77' })
+      .expect(200);
+    await changedAdminSession.post('/api/auth/logout').expect(204);
+    await admin.put('/api/auth/admin/password').send({
+      currentPassword: 'N3w!77',
+      newPassword: process.env.TEST_ADMIN_PASSWORD,
+    }).expect(200);
+    await admin.get('/api/admin/users/summary').expect(200);
+
+    await admin.post('/api/auth/admin/logout').expect(204);
+    await admin.get('/api/auth/admin/me').expect(401);
+    await admin
+      .post('/api/auth/admin/login')
+      .send({ username: process.env.TEST_ADMIN_USERNAME, password: process.env.TEST_ADMIN_PASSWORD })
+      .expect(200);
+  } finally {
+    if (contactMessageId) await database.query('DELETE FROM contact_messages WHERE id = $1', [contactMessageId]);
+    if (deletableDepartmentId) await database.query('DELETE FROM departments WHERE id = $1', [deletableDepartmentId]);
+    for (const id of [publicStudentId, newLocationStudentId, duplicateNameStudentId, studentId]) {
+      if (id) await database.query('DELETE FROM students WHERE id = $1', [id]);
+    }
+    if (newWoredaId) await database.query('DELETE FROM woredas WHERE id = $1', [newWoredaId]);
+    if (newZoneId) await database.query('DELETE FROM zones WHERE id = $1', [newZoneId]);
+    if (newRegionId) await database.query('DELETE FROM regions WHERE id = $1', [newRegionId]);
+    if (woredaId) await database.query('DELETE FROM woredas WHERE id = $1', [woredaId]);
+    if (zoneId) await database.query('DELETE FROM zones WHERE id = $1', [zoneId]);
+    if (mismatchedRegionId) await database.query('DELETE FROM regions WHERE id = $1', [mismatchedRegionId]);
+    if (regionId) await database.query('DELETE FROM regions WHERE id = $1', [regionId]);
+    if (inactiveDepartmentId) await database.query('DELETE FROM departments WHERE id = $1', [inactiveDepartmentId]);
+    if (departmentId) await database.query('DELETE FROM departments WHERE id = $1', [departmentId]);
+    if (originalAdminProfile) {
+      const restoredPasswordHash = await bcrypt.hash(process.env.TEST_ADMIN_PASSWORD, 12);
+      await database.query(
+        `UPDATE admins
+         SET first_name = $1, last_name = $2, username = $3, password_hash = $4
+         WHERE id = $5`,
+        [
+          originalAdminProfile.firstName,
+          originalAdminProfile.lastName,
+          originalAdminProfile.username,
+          restoredPasswordHash,
+          originalAdminProfile.id,
+        ],
+      );
+      await database.query('DELETE FROM app_sessions WHERE admin_id = $1', [originalAdminProfile.id]);
+    }
+    await admin.post('/api/auth/admin/logout');
+  }
+});

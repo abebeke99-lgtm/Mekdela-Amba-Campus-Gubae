@@ -1,0 +1,57 @@
+import React, { lazy, Suspense, useEffect } from 'react';
+import { createRoot } from 'react-dom/client';
+import { GraduationCap } from 'lucide-react';
+import App from './App.jsx';
+import './styles.css';
+
+const AdminDashboard = lazy(() => import('./AdminDashboard.jsx'));
+const PublicSite = lazy(() => import('./PublicSite.jsx'));
+const LoginPage = lazy(() => import('./AccountPages.jsx').then((module) => ({ default: module.LoginPage })));
+const RegistrationPage = lazy(() => import('./AccountPages.jsx').then((module) => ({ default: module.RegistrationPage })));
+const route = window.location.pathname.replace(/\/+$/, '') || '/';
+const legacyRegistrationRoute = ['/admin/register', '/admin/student-registration', '/student/register', '/student/registration'].includes(route)
+  || (route === '/admin' && window.location.hash === '#admin-student-registration');
+const legacyLoginRoute = ['/admin/login', '/student', '/student/login'].includes(route);
+const RootView = route === '/admin/dashboard'
+  ? AdminDashboard
+  : route === '/student/dashboard'
+    ? App
+    : ['/login'].includes(route)
+      ? LoginPage
+      : ['/register'].includes(route)
+        ? RegistrationPage
+        : legacyRegistrationRoute
+          ? () => <RedirectRoute to="/register" />
+          : legacyLoginRoute
+            ? () => <RedirectRoute to="/login" />
+            : route === '/admin'
+              ? () => <RedirectRoute to="/admin/dashboard" />
+              : ['/', '/about', '/contact'].includes(route)
+                ? PublicSite
+                : NotFound;
+
+createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <Suspense fallback={<main className="loading-screen"><span className="loader" />Loading university website</main>}>
+      <RootView />
+    </Suspense>
+  </React.StrictMode>,
+);
+
+function NotFound() {
+  return (
+    <main className="not-found-screen">
+      <GraduationCap size={38} />
+      <h1>Page not found</h1>
+      <p>This page is not part of the Mekdela Amba Campus Gubae registration system.</p>
+      <a href="/">Return to homepage</a>
+    </main>
+  );
+}
+
+function RedirectRoute({ to }) {
+  useEffect(() => {
+    window.location.replace(to);
+  }, [to]);
+  return <main className="loading-screen"><span className="loader" />Redirecting</main>;
+}

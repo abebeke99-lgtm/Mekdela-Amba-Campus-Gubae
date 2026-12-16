@@ -1,0 +1,5 @@
+ALTER TABLE admins
+  ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;
+
+ALTER TABLE students
+  ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;

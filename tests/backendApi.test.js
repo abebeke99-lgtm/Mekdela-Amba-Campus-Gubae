@@ -1,0 +1,64 @@
+import 'dotenv/config';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import request from 'supertest';
+import { databaseError } from '../server/errors.js';
+
+if (!process.env.SESSION_SECRET) {
+  process.env.SESSION_SECRET = 'test-only-session-secret-at-least-32-bytes';
+}
+const { default: app } = await import('../server/app.js');
+
+test('health reports actual database availability', async () => {
+  if (process.env.DATABASE_URL) {
+    const response = await request(app).get('/api/health').expect(200);
+    assert.equal(response.body.status, 'ok');
+    assert.equal(response.body.database, 'connected');
+    return;
+  }
+  const response = await request(app).get('/api/health').expect(503);
+  assert.equal(response.body.status, 'unavailable');
+  assert.equal(response.body.database, 'unavailable');
+});
+
+test('admin-only routes reject anonymous requests', async () => {
+  await request(app).get('/api/admin/students').expect(401);
+  await request(app).post('/api/admin/students').send({}).expect(401);
+  await request(app).post('/api/auth/admin/register').send({}).expect(404);
+});
+
+test('anonymous sessions cannot access administrator endpoints', async () => {
+  await request(app)
+    .get('/api/admin/dashboard/statistics')
+    .expect(401);
+  await request(app)
+    .get('/api/admin/dashboard/analytics')
+    .expect(401);
+  await request(app)
+    .get('/api/admin/students/9f77b510-45db-4e98-b4c7-e536b029df17')
+    .expect(401);
+});
+
+test('mutating API requests reject an untrusted browser origin', async () => {
+  await request(app)
+    .post('/api/auth/student/login')
+    .set('Origin', 'https://untrusted.example')
+    .send({ identifier: 'Aster', password: 'pass' })
+    .expect(403);
+});
+
+test('development CORS accepts the active Vite loopback port', async () => {
+  const response = await request(app)
+    .post('/api/auth/student/login')
+    .set('Origin', 'http://127.0.0.1:5174')
+    .send({});
+  assert.equal(response.status, 400);
+  assert.equal(response.headers['access-control-allow-origin'], 'http://127.0.0.1:5174');
+});
+
+test('database connectivity failures become safe service-unavailable errors', () => {
+  const mapped = databaseError({ code: 'ETIMEDOUT', message: 'connection details are private' });
+  assert.equal(mapped.status, 503);
+  assert.equal(mapped.message, 'The database is temporarily unavailable.');
+  assert.equal(mapped.message.includes('connection details'), false);
+});

@@ -1,0 +1,47 @@
+.admin-settings-page { display: grid; gap: 16px; }
+.admin-settings-page .admin-page-intro { margin-bottom: 0; }
+.admin-settings-info-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.admin-settings-info-card { display: flex; min-width: 0; min-height: 84px; align-items: center; gap: 12px; padding: 15px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 2px 8px rgb(21 54 91 / 5%); }
+.admin-settings-info-card > span { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: 11px; color: var(--blue); background: #eaf2fc; }
+.admin-settings-info-card > div { display: grid; min-width: 0; gap: 5px; }
+.admin-settings-info-card small { color: #64748b; font-size: 10px; }
+.admin-settings-info-card strong { overflow-wrap: anywhere; color: var(--navy); font-size: 12px; }
+.admin-settings-section { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 2px 8px rgb(21 54 91 / 5%); }
+.admin-settings-section > header { margin-bottom: 18px; }
+.admin-settings-section > header p { margin: 0 0 5px; color: #395898; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+.admin-settings-section > header h2 { margin: 0; color: var(--navy); font: 700 16px 'Manrope', sans-serif; }
+.admin-settings-section > header span { display: block; margin-top: 5px; color: #64748b; font-size: 11px; }
+.admin-settings-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px 18px; }
+.admin-settings-field { display: grid; min-width: 0; gap: 7px; color: #334155; font-size: 11px; font-weight: 600; }
+.admin-settings-field > input,
+.admin-settings-password-wrap > input { width: 100%; height: 42px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; outline: 0; color: #1e293b; background: #fff; font: inherit; font-size: 12px; }
+.admin-settings-field > input:focus,
+.admin-settings-password-wrap > input:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgb(59 130 246 / 12%); }
+.admin-settings-field > small { color: #b42318; font-size: 10px; font-weight: 500; }
+.admin-settings-supported-fields,
+.admin-settings-password-hint { grid-column: 1 / -1; margin: -4px 0 0; color: #64748b; font-size: 10px; line-height: 1.5; }
+.admin-settings-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 9px; }
+.admin-settings-actions button { min-height: 38px; }
+.admin-settings-password-wrap { position: relative; display: block; }
+.admin-settings-password-wrap > input { padding-right: 42px; }
+.admin-settings-password-toggle { position: absolute; top: 0; right: 3px; display: grid; width: 36px; height: 42px; place-items: center; border: 0; border-radius: 7px; color: #64748b; background: transparent; cursor: pointer; }
+.admin-settings-password-toggle:hover { color: var(--navy); background: #f1f5f9; }
+.admin-password-form { grid-template-columns: minmax(0, 1fr); max-width: 620px; }
+.admin-settings-notice,
+.admin-settings-error { margin: 0 0 15px; padding: 10px 12px; border: 1px solid; border-radius: 8px; font-size: 11px; line-height: 1.5; }
+.admin-settings-notice.success { border-color: #bbf7d0; color: #166534; background: #f0fdf4; }
+.admin-settings-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-color: #fee4e2; color: #b42318; background: #fef3f2; }
+.admin-settings-loading { display: flex; align-items: center; color: #64748b; font-size: 11px; }
+
+@media (max-width: 850px) {
+  .admin-settings-info-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 650px) {
+  .admin-settings-page { gap: 12px; }
+  .admin-settings-section { padding: 15px; }
+  .admin-settings-form { grid-template-columns: 1fr; gap: 13px; }
+  .admin-settings-supported-fields,
+  .admin-settings-password-hint { grid-column: 1; }
+  .admin-settings-actions { grid-column: 1; flex-wrap: wrap; }
+}

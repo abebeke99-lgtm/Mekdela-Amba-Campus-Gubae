@@ -1,0 +1,507 @@
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import { randomUUID } from 'node:crypto';
+import { requireRole } from '../sessions.js';
+import { HttpError } from '../errors.js';
+import {
+  normalizePhone,
+  adminUserListQuerySchema,
+  adminProfileUpdateSchema,
+  adminUserPasswordResetSchema,
+  adminUserStatusSchema,
+  adminUsernameUpdateSchema,
+  studentCreateSchema,
+  studentListQuerySchema,
+  studentUpdateSchema,
+  validate,
+} from '../validation.js';
+import {
+  requireActiveDepartment,
+  findStudent,
+  idParam,
+  routeDatabase,
+  adminIdentity,
+  resolveLocationNames,
+  generatedStudentUsername,
+  studentRecord,
+  transaction,
+  writeAudit,
+} from '../services/apiHelpers.js';
+
+const router = Router();
+const requireAdmin = requireRole('admin');
+
+const userListCte = `WITH users AS (
+  SELECT s.id, s.first_name AS "firstName", s.last_name AS "lastName",
+         s.username, s.phone_number AS "phoneNumber",
+         d.name AS department, 'student'::text AS role,
+         s.is_active AS "isActive", s.created_at AS "registrationDate",
+         false AS "isProtected", s.department_id AS "departmentId", s.email,
+         r.name AS region, z.name AS zone, w.name AS woreda,
+         s.registration_status AS "registrationStatus"
+  FROM students s
+  JOIN departments d ON d.id = s.department_id
+  JOIN regions r ON r.id = s.region_id
+  JOIN zones z ON z.id = s.zone_id
+  JOIN woredas w ON w.id = s.woreda_id
+  UNION ALL
+  SELECT a.id, a.first_name AS "firstName", a.last_name AS "lastName",
+         a.username, NULL::text AS "phoneNumber", NULL::text AS department,
+         'admin'::text AS role, a.is_active AS "isActive",
+         a.created_at AS "registrationDate",
+         a.id = (SELECT id FROM admins ORDER BY created_at, id LIMIT 1) AS "isProtected",
+         NULL::uuid AS "departmentId", NULL::text AS email,
+         NULL::text AS region, NULL::text AS zone, NULL::text AS woreda,
+         NULL::text AS "registrationStatus"
+  FROM admins a
+)`;
+
+const userSortColumns = {
+  id: 'id',
+  firstName: '"firstName"',
+  lastName: '"lastName"',
+  username: 'username',
+  phoneNumber: '"phoneNumber"',
+  department: 'department',
+  role: 'role',
+  status: '"isActive"',
+  registrationDate: '"registrationDate"',
+};
+const studentSortColumns = {
+  registrationDate: 's.created_at',
+  firstName: 's.first_name',
+  lastName: 's.last_name',
+  phoneNumber: 's.phone_number',
+  department: 'd.name',
+  status: 's.registration_status',
+};
+
+function userRoleParam(request) {
+  if (!['admin', 'student'].includes(request.params.role)) {
+    throw new HttpError(400, 'The requested user role is invalid.');
+  }
+  return request.params.role;
+}
+
+async function isInitialAdmin(database, id) {
+  const result = await database.query(
+    'SELECT id FROM admins ORDER BY created_at, id LIMIT 1',
+  );
+  return result.rows[0]?.id === id;
+}
+
+router.get('/admin/dashboard/statistics', requireAdmin, async (_request, response) => {
+  const result = await routeDatabase().query(
+    `SELECT count(*)::int AS "totalStudents",
+            count(*) FILTER (WHERE created_at >= date_trunc('month', now()))::int AS "newStudents",
+            (SELECT count(*)::int FROM departments) AS "totalDepartments",
+           (SELECT count(*)::int FROM departments WHERE is_active = TRUE) AS "activeDepartments",
+           (SELECT count(*)::int FROM departments WHERE is_active = FALSE) AS "inactiveDepartments",
+            CASE WHEN count(*) = 0 THEN 0
+                 ELSE round(100.0 * count(*) FILTER (WHERE registration_status IN ('Active', 'Registered')) / count(*), 1)
+            END AS "registrationRate"
+     FROM students`,
+  );
+  response.json({ statistics: result.rows[0] });
+});
+
+router.get('/admin/dashboard/analytics', requireAdmin, async (_request, response) => {
+  const database = routeDatabase();
+  const [departments, regions, recentRegistrations, registrationTrends] = await Promise.all([
+    database.query(
+      `SELECT d.id, d.name, d.is_active AS "isActive",
+              count(s.id)::int AS "studentCount"
+       FROM departments d
+       LEFT JOIN students s ON s.department_id = d.id
+       GROUP BY d.id
+       ORDER BY count(s.id) DESC, d.name`,
+    ),
+    database.query(
+      `SELECT r.id, r.name, count(s.id)::int AS "studentCount"
+       FROM regions r
+       LEFT JOIN students s ON s.region_id = r.id
+       GROUP BY r.id
+       ORDER BY count(s.id) DESC, r.name`,
+    ),
+    database.query(
+      `SELECT s.id, s.first_name AS "firstName", s.last_name AS "lastName",
+              d.name AS "departmentName", s.registration_status AS "registrationStatus",
+              s.created_at AS "registeredAt"
+       FROM students s
+       JOIN departments d ON d.id = s.department_id
+       ORDER BY s.created_at DESC, s.id
+       LIMIT 8`,
+    ),
+    database.query(
+      `WITH months AS (
+         SELECT (
+           date_trunc('month', CURRENT_DATE) - (month_offset * interval '1 month')
+         )::date AS month
+         FROM generate_series(0, 11) AS offsets(month_offset)
+       ),
+       registrations AS (
+         SELECT date_trunc('month', created_at)::date AS month, count(*)::int AS total
+         FROM students
+         WHERE created_at >= date_trunc('month', CURRENT_DATE) - interval '11 months'
+           AND created_at < date_trunc('month', CURRENT_DATE) + interval '1 month'
+         GROUP BY date_trunc('month', created_at)::date
+       )
+       SELECT to_char(months.month, 'YYYY-MM') AS month,
+              coalesce(registrations.total, 0)::int AS registrations
+       FROM months
+       LEFT JOIN registrations ON registrations.month = months.month
+       ORDER BY months.month`,
+    ),
+  ]);
+  response.json({
+    analytics: {
+      departmentStatistics: departments.rows,
+      regionStatistics: regions.rows,
+      recentRegistrations: recentRegistrations.rows,
+      registrationTrends: registrationTrends.rows,
+    },
+  });
+});
+
+router.get('/admin/users/summary', requireAdmin, async (_request, response) => {
+  const result = await routeDatabase().query(
+    `SELECT
+       (SELECT count(*)::int FROM students) + (SELECT count(*)::int FROM admins) AS "totalUsers",
+       (SELECT count(*)::int FROM students) AS "totalStudents",
+       (SELECT count(*)::int FROM students WHERE is_active = TRUE)
+         + (SELECT count(*)::int FROM admins WHERE is_active = TRUE) AS "activeUsers",
+       (SELECT count(*)::int FROM students WHERE is_active = FALSE)
+         + (SELECT count(*)::int FROM admins WHERE is_active = FALSE) AS "inactiveUsers"`,
+  );
+  response.json({ summary: result.rows[0] });
+});
+
+router.get('/admin/settings/profile', requireAdmin, async (request, response) => {
+  const result = await routeDatabase().query(
+    'SELECT id, username, first_name, last_name, is_active FROM admins WHERE id = $1',
+    [request.auth.userId],
+  );
+  if (!result.rowCount) throw new HttpError(404, 'Administrator account not found.');
+  response.json({ profile: adminIdentity(result.rows[0]) });
+});
+
+router.put('/admin/settings/profile', requireAdmin, async (request, response) => {
+  const input = validate(adminProfileUpdateSchema, request.body);
+  const profile = await transaction(async (client) => {
+    const result = await client.query(
+      `UPDATE admins
+       SET first_name = $1, last_name = $2, username = $3, updated_at = now()
+       WHERE id = $4
+       RETURNING id, username, first_name, last_name, is_active`,
+      [input.firstName, input.lastName, input.username, request.auth.userId],
+    );
+    if (!result.rowCount) throw new HttpError(404, 'Administrator account not found.');
+    await writeAudit(client, request, 'admin.profile.updated', 'admin', request.auth.userId);
+    return adminIdentity(result.rows[0]);
+  });
+  response.json({ profile });
+});
+
+router.get('/admin/users', requireAdmin, async (request, response) => {
+  const query = validate(adminUserListQuerySchema, request.query);
+  const conditions = [];
+  const values = [];
+  if (query.role) {
+    values.push(query.role);
+    conditions.push(`role = $${values.length}`);
+  }
+  if (query.status) {
+    values.push(query.status === 'active');
+    conditions.push(`"isActive" = $${values.length}`);
+  }
+  if (query.departmentId) {
+    values.push(query.departmentId);
+    conditions.push(`"departmentId" = $${values.length}`);
+  }
+  if (query.search) {
+    values.push(`%${query.search}%`);
+    const position = values.length;
+    conditions.push(`(
+      coalesce("firstName", '') ILIKE $${position}
+      OR coalesce("lastName", '') ILIKE $${position}
+      OR coalesce(username, '') ILIKE $${position}
+      OR coalesce("phoneNumber", '') ILIKE $${position}
+    )`);
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const database = routeDatabase();
+  const count = await database.query(`${userListCte} SELECT count(*)::int AS total FROM users ${where}`, values);
+  const offset = (query.page - 1) * query.pageSize;
+  const pageValues = [...values, query.pageSize, offset];
+  const result = await database.query(
+    `${userListCte}
+     SELECT * FROM users
+     ${where}
+     ORDER BY ${userSortColumns[query.sortBy]} ${query.sortOrder.toUpperCase()} NULLS LAST,
+              role ASC, id ASC
+     LIMIT $${pageValues.length - 1} OFFSET $${pageValues.length}`,
+    pageValues,
+  );
+  response.json({ items: result.rows, total: count.rows[0].total });
+});
+
+router.get('/admin/users/:role/:id', requireAdmin, async (request, response) => {
+  const role = userRoleParam(request);
+  const id = idParam(request);
+  if (role === 'student') {
+    const student = await findStudent(routeDatabase(), id);
+    if (!student) throw new HttpError(404, 'Student record not found.');
+    return response.json({ user: { ...student, role } });
+  }
+  const result = await routeDatabase().query(
+    `SELECT id, username, first_name, last_name, is_active, created_at,
+            id = (SELECT id FROM admins ORDER BY created_at, id LIMIT 1) AS is_initial_admin
+     FROM admins
+     WHERE id = $1`,
+    [id],
+  );
+  if (!result.rowCount) throw new HttpError(404, 'Administrator account not found.');
+  const admin = result.rows[0];
+  return response.json({
+    user: {
+      id: admin.id,
+      firstName: admin.first_name,
+      lastName: admin.last_name,
+      username: admin.username,
+      phoneNumber: null,
+      department: null,
+      email: null,
+      region: null,
+      zone: null,
+      woreda: null,
+      role,
+      isActive: admin.is_active,
+      isProtected: admin.is_initial_admin,
+      registrationDate: admin.created_at,
+    },
+  });
+});
+
+router.put('/admin/users/admin/:id', requireAdmin, async (request, response) => {
+  const id = idParam(request);
+  const { username } = validate(adminUsernameUpdateSchema, request.body);
+  const user = await transaction(async (client) => {
+    const result = await client.query(
+      `UPDATE admins SET username = $1, updated_at = now()
+       WHERE id = $2 RETURNING id, username, is_active`,
+      [username, id],
+    );
+    if (!result.rowCount) throw new HttpError(404, 'Administrator account not found.');
+    await writeAudit(client, request, 'admin.username.updated', 'admin', id);
+    return result.rows[0];
+  });
+  response.json({ user: { ...user, role: 'admin' } });
+});
+
+router.patch('/admin/users/:role/:id/status', requireAdmin, async (request, response) => {
+  const role = userRoleParam(request);
+  const id = idParam(request);
+  const { isActive } = validate(adminUserStatusSchema, request.body);
+  const user = await transaction(async (client) => {
+    const table = role === 'admin' ? 'admins' : 'students';
+    const existing = await client.query(
+      `SELECT id FROM ${table} WHERE id = $1 FOR UPDATE`,
+      [id],
+    );
+    if (!existing.rowCount) throw new HttpError(404, 'User account not found.');
+    if (role === 'admin' && !isActive && await isInitialAdmin(client, id)) {
+      throw new HttpError(409, 'The initial administrator account cannot be deactivated.');
+    }
+    const result = await client.query(
+      `UPDATE ${table} SET is_active = $1, updated_at = now()
+       WHERE id = $2 RETURNING id, is_active`,
+      [isActive, id],
+    );
+    if (!isActive) {
+      await client.query(
+        `DELETE FROM app_sessions WHERE ${role === 'admin' ? 'admin_id' : 'student_id'} = $1`,
+        [id],
+      );
+    }
+    await writeAudit(client, request, `user.${isActive ? 'activated' : 'deactivated'}`, role, id, { isActive });
+    return result.rows[0];
+  });
+  response.json({ user: { id: user.id, role, isActive: user.is_active } });
+});
+
+router.post('/admin/users/:role/:id/password-reset', requireAdmin, async (request, response) => {
+  const role = userRoleParam(request);
+  const id = idParam(request);
+  const { password } = validate(adminUserPasswordResetSchema, request.body);
+  const passwordHash = await bcrypt.hash(password, 12);
+  await transaction(async (client) => {
+    const table = role === 'admin' ? 'admins' : 'students';
+    const existing = await client.query(`SELECT id FROM ${table} WHERE id = $1 FOR UPDATE`, [id]);
+    if (!existing.rowCount) throw new HttpError(404, 'User account not found.');
+    await client.query(
+      `UPDATE ${table} SET password_hash = $1, updated_at = now() WHERE id = $2`,
+      [passwordHash, id],
+    );
+    await client.query(
+      `DELETE FROM app_sessions WHERE ${role === 'admin' ? 'admin_id' : 'student_id'} = $1`,
+      [id],
+    );
+    await writeAudit(client, request, 'user.password.reset', role, id);
+  });
+  response.json({ message: 'Password reset. The user must sign in again with the new temporary password.' });
+});
+
+router.delete('/admin/users/:role/:id', requireAdmin, async (request, response) => {
+  const role = userRoleParam(request);
+  const id = idParam(request);
+  await transaction(async (client) => {
+    const table = role === 'admin' ? 'admins' : 'students';
+    const existing = await client.query(`SELECT id FROM ${table} WHERE id = $1 FOR UPDATE`, [id]);
+    if (!existing.rowCount) throw new HttpError(404, 'User account not found.');
+    if (role === 'admin' && await isInitialAdmin(client, id)) {
+      throw new HttpError(409, 'The initial administrator account cannot be deleted.');
+    }
+    await writeAudit(client, request, 'user.deleted', role, id);
+    await client.query(`DELETE FROM ${table} WHERE id = $1`, [id]);
+  });
+  response.status(204).end();
+});
+
+router.get('/admin/students', requireAdmin, async (request, response) => {
+  const query = validate(studentListQuerySchema, request.query);
+  const conditions = [];
+  const values = [];
+  if (query.departmentId) {
+    values.push(query.departmentId);
+    conditions.push(`s.department_id = $${values.length}`);
+  }
+  if (query.search) {
+    values.push(`%${query.search}%`);
+    conditions.push(`(s.first_name ILIKE $${values.length} OR s.last_name ILIKE $${values.length} OR s.phone_number ILIKE $${values.length})`);
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const database = routeDatabase();
+  const count = await database.query(
+    `SELECT count(*)::int AS total FROM students s ${where}`,
+    values,
+  );
+  const offset = (query.page - 1) * query.pageSize;
+  const pageValues = [...values, query.pageSize, offset];
+  const result = await database.query(
+    `SELECT s.id, s.first_name, s.last_name, s.phone_number, s.email,
+            s.department_id, d.name AS department_name,
+            s.region_id, r.name AS region_name,
+            s.zone_id, z.name AS zone_name,
+            s.woreda_id, w.name AS woreda_name,
+            s.registration_status, s.created_at, s.updated_at
+     FROM students s
+     JOIN departments d ON d.id = s.department_id
+     JOIN regions r ON r.id = s.region_id
+     JOIN zones z ON z.id = s.zone_id
+     JOIN woredas w ON w.id = s.woreda_id
+     ${where}
+     ORDER BY ${studentSortColumns[query.sortBy]} ${query.sortOrder.toUpperCase()} NULLS LAST, s.id ASC
+     LIMIT $${pageValues.length - 1} OFFSET $${pageValues.length}`,
+    pageValues,
+  );
+  response.json({ items: result.rows.map(studentRecord), total: count.rows[0].total });
+});
+
+router.get('/admin/students/:id', requireAdmin, async (request, response) => {
+  const id = idParam(request);
+  const student = await findStudent(routeDatabase(), id);
+  if (!student) throw new HttpError(404, 'Student record not found.');
+  response.json({ student });
+});
+
+router.post('/admin/students', requireAdmin, async (request, response) => {
+  const input = validate(studentCreateSchema, request.body);
+  const passwordHash = await bcrypt.hash(input.password, 12);
+  const studentId = randomUUID();
+  const username = generatedStudentUsername(input.firstName, studentId);
+  const student = await transaction(async (client) => {
+    await requireActiveDepartment(client, input.departmentId);
+    const locations = 'regionName' in input
+      ? await resolveLocationNames(client, input)
+      : { regionId: input.regionId, zoneId: input.zoneId, woredaId: input.woredaId };
+    const result = await client.query(
+      `INSERT INTO students
+         (id, username, first_name, last_name, phone_number, department_id, region_id, zone_id, woreda_id, password_hash)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING id`,
+      [
+        studentId,
+        username,
+        input.firstName,
+        input.lastName,
+        normalizePhone(input.phoneNumber),
+        input.departmentId,
+        locations.regionId,
+        locations.zoneId,
+        locations.woredaId,
+        passwordHash,
+      ],
+    );
+    const created = await findStudent(client, result.rows[0].id);
+    await writeAudit(client, request, 'student.registered', 'student', created.id, {
+      departmentId: input.departmentId,
+      regionId: locations.regionId,
+      zoneId: locations.zoneId,
+      woredaId: locations.woredaId,
+    });
+    return created;
+  });
+  response.status(201).json({ student });
+});
+
+router.put('/admin/students/:id', requireAdmin, async (request, response) => {
+  const id = idParam(request);
+  const input = validate(studentUpdateSchema, request.body);
+  const updated = await transaction(async (client) => {
+    const existing = await client.query(
+      'SELECT department_id FROM students WHERE id = $1 FOR UPDATE',
+      [id],
+    );
+    if (!existing.rowCount) throw new HttpError(404, 'Student record not found.');
+    if (existing.rows[0].department_id !== input.departmentId) {
+      await requireActiveDepartment(client, input.departmentId);
+    }
+    const result = await client.query(
+      `UPDATE students
+       SET first_name = $1, last_name = $2, phone_number = $3,
+           department_id = $4, region_id = $5, zone_id = $6, woreda_id = $7,
+           registration_status = $8, updated_at = now()
+       WHERE id = $9 RETURNING id`,
+      [
+        input.firstName,
+        input.lastName,
+        normalizePhone(input.phoneNumber),
+        input.departmentId,
+        input.regionId,
+        input.zoneId,
+        input.woredaId,
+        input.registrationStatus,
+        id,
+      ],
+    );
+    const student = await findStudent(client, id);
+    await writeAudit(client, request, 'student.updated', 'student', id, {
+      registrationStatus: input.registrationStatus,
+    });
+    return student;
+  });
+  response.json({ student: updated });
+});
+
+router.delete('/admin/students/:id', requireAdmin, async (request, response) => {
+  const id = idParam(request);
+  await transaction(async (client) => {
+    const result = await client.query('SELECT id FROM students WHERE id = $1', [id]);
+    if (!result.rowCount) throw new HttpError(404, 'Student record not found.');
+    await writeAudit(client, request, 'student.deleted', 'student', id);
+    await client.query('DELETE FROM students WHERE id = $1', [id]);
+  });
+  response.status(204).end();
+});
+
+export default router;
