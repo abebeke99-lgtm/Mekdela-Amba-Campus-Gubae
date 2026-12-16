@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   contactMessageSchema,
+  adminProfileUpdateSchema,
   normalizePhone,
   publicStudentRegistrationSchema,
   studentAccountUpdateSchema,
@@ -53,19 +54,41 @@ test('student account updates require a trimmed non-empty username', () => {
   assert.equal(studentAccountUpdateSchema.safeParse({ username: 'x'.repeat(81) }).success, false);
 });
 
-test('contact messages require valid bounded fields and normalize whitespace', () => {
+test('administrator profile updates no longer require last name and allow a conditional current password', () => {
+  assert.deepEqual(
+    adminProfileUpdateSchema.parse({ firstName: '  Aster ', username: '  admin-one ' }),
+    { firstName: 'Aster', username: 'admin-one' },
+  );
+  assert.deepEqual(
+    adminProfileUpdateSchema.parse({
+      firstName: 'Aster',
+      username: 'admin-two',
+      currentPassword: 'pass',
+    }),
+    { firstName: 'Aster', username: 'admin-two', currentPassword: 'pass' },
+  );
+  assert.equal(adminProfileUpdateSchema.safeParse({
+    firstName: 'Aster',
+    lastName: 'Bekele',
+    username: 'admin-one',
+  }).success, false);
+  assert.equal(adminProfileUpdateSchema.safeParse({
+    firstName: 'Aster',
+    username: '   ',
+  }).success, false);
+});
+
+test('contact messages without a subject require valid bounded fields and normalize whitespace', () => {
   assert.deepEqual(
     contactMessageSchema.parse({
       fullName: '  Test Sender  ',
       email: '  sender@example.test ',
-      subject: '  Question  ',
       message: '  Please respond.  ',
       website: '',
     }),
     {
       fullName: 'Test Sender',
       email: 'sender@example.test',
-      subject: 'Question',
       message: 'Please respond.',
       website: '',
     },
@@ -73,14 +96,18 @@ test('contact messages require valid bounded fields and normalize whitespace', (
   assert.equal(contactMessageSchema.safeParse({
     fullName: 'Sender',
     email: 'not-an-email',
-    subject: 'Question',
     message: 'Hello',
   }).success, false);
   assert.equal(contactMessageSchema.safeParse({
     fullName: 'Sender',
     email: 'sender@example.test',
-    subject: 'Question',
     message: 'x'.repeat(4001),
+  }).success, false);
+  assert.equal(contactMessageSchema.safeParse({
+    fullName: 'Sender',
+    email: 'sender@example.test',
+    subject: 'Question',
+    message: 'Hello',
   }).success, false);
 });
 
@@ -123,13 +150,20 @@ test('registration status is restricted to values supported by the existing UI',
   );
 });
 
-test('student profile updates require all seven fields and reject client-selected record IDs', () => {
-  const { password: _password, ...profile } = validStudent;
-  const { firstName: _firstName, ...missingFirstName } = profile;
+test('student profile updates require editable fields and reject names and record IDs', () => {
+  const profile = {
+    phoneNumber: validStudent.phoneNumber,
+    departmentId: validStudent.departmentId,
+    regionName: 'Amhara',
+    zoneName: 'North Shoa',
+    woredaName: 'A Woreda',
+  };
+  const { regionName: _regionName, ...missingRegionName } = profile;
   assert.deepEqual(validate(studentProfileUpdateSchema, profile), profile);
   assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, phoneNumber: '123' }).success, false);
   assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, studentId: 'another-student' }).success, false);
-  assert.equal(studentProfileUpdateSchema.safeParse(missingFirstName).success, false);
+  assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, firstName: 'Changed Name' }).success, false);
+  assert.equal(studentProfileUpdateSchema.safeParse(missingRegionName).success, false);
 });
 
 test('phone numbers are stored as unique comparable digits with an optional leading plus', () => {

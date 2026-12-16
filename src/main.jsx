@@ -26,7 +26,7 @@ const RootView = route === '/admin/dashboard'
             ? () => <RedirectRoute to="/login" />
             : route === '/admin'
               ? () => <RedirectRoute to="/admin/dashboard" />
-              : ['/', '/about', '/contact'].includes(route)
+              : ['/', '/about', '/contact', '/departments'].includes(route)
                 ? PublicSite
                 : NotFound;
 

@@ -59,6 +59,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
   assert.ok(migrationResult.rows.some((row) => row.version === '004_user_management.sql'));
   assert.ok(migrationResult.rows.some((row) => row.version === '005_admin_profile.sql'));
   assert.ok(migrationResult.rows.some((row) => row.version === '006_student_usernames.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '007_remove_contact_subject.sql'));
 
   const publicDepartments = await request(app).get('/api/departments').expect(200);
   const departmentNames = publicDepartments.body.items.map((department) => department.name);
@@ -121,7 +122,6 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .send({
         fullName: `Contact ${firstName}`,
         email: `${prefix}@example.test`,
-        subject: 'Integration contact test',
         message: 'This temporary test message must be removed after the test.',
       })
       .expect(201);
@@ -129,7 +129,11 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.match(contactSubmission.body.message, /recorded/i);
     assert.match(contactSubmission.body.message, /not been emailed/i);
     const inbox = await admin.get('/api/admin/contact-messages').expect(200);
-    assert.ok(inbox.body.items.some((item) => item.id === contactMessageId));
+    const inboxMessage = inbox.body.items.find((item) => item.id === contactMessageId);
+    assert.ok(inboxMessage);
+    assert.equal(inboxMessage.fullName, `Contact ${firstName}`);
+    assert.equal(inboxMessage.message, 'This temporary test message must be removed after the test.');
+    assert.equal('subject' in inboxMessage, false);
 
     await request(app).get('/api/admin/students').expect(401);
     await request(app).get('/api/admin/users').expect(401);
@@ -148,11 +152,11 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     await request(app).get('/api/admin/contact-messages').expect(401);
     await request(app)
       .post('/api/contact/messages')
-      .send({ fullName: 'Test Sender', email: 'invalid', subject: 'Question', message: 'Hello' })
+      .send({ fullName: 'Test Sender', email: 'invalid', message: 'Hello' })
       .expect(400);
     await request(app)
       .post('/api/contact/messages')
-      .send({ fullName: 'Test Sender', email: 'sender@example.test', subject: 'Question', message: 'Hello', website: 'bot' })
+      .send({ fullName: 'Test Sender', email: 'sender@example.test', message: 'Hello', website: 'bot' })
       .expect(400);
     await request(app)
       .post('/api/admin/departments')
@@ -176,11 +180,47 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.ok(savedAdminProfile.body.message);
     const updatedAdminProfile = await admin.put('/api/admin/settings/profile').send({
       firstName: `Admin${prefix}`,
-      lastName: 'Integration',
       username: originalAdminProfile.username,
     }).expect(200);
     assert.equal(updatedAdminProfile.body.profile.firstName, `Admin${prefix}`);
-    assert.equal((await admin.get('/api/admin/settings/profile').expect(200)).body.profile.lastName, 'Integration');
+    assert.equal(updatedAdminProfile.body.profile.lastName, originalAdminProfile.lastName);
+
+    const newAdminUsername = `Admin${prefix}`;
+    const staleUsernameSession = request.agent(app);
+    await staleUsernameSession.post('/api/auth/login').send({
+      identifier: originalAdminProfile.username,
+      password: process.env.TEST_ADMIN_PASSWORD,
+    }).expect(200);
+    const missingUsernamePassword = await admin.put('/api/admin/settings/profile').send({
+      firstName: `Admin${prefix}`,
+      username: newAdminUsername,
+    }).expect(400);
+    assert.equal(missingUsernamePassword.body.details.fieldErrors.currentPassword, 'Enter your current password.');
+    await admin.put('/api/admin/settings/profile').send({
+      firstName: `Admin${prefix}`,
+      username: newAdminUsername,
+      currentPassword: 'wrong-password',
+    }).expect(401);
+    const changedAdminUsername = await admin.put('/api/admin/settings/profile').send({
+      firstName: `Admin${prefix}`,
+      username: newAdminUsername,
+      currentPassword: process.env.TEST_ADMIN_PASSWORD,
+    }).expect(200);
+    assert.equal(changedAdminUsername.body.profile.username, newAdminUsername);
+    assert.equal(changedAdminUsername.body.profile.lastName, originalAdminProfile.lastName);
+    await staleUsernameSession.get('/api/auth/admin/me').expect(401);
+    const newUsernameSession = request.agent(app);
+    await newUsernameSession.post('/api/auth/login').send({
+      identifier: newAdminUsername,
+      password: process.env.TEST_ADMIN_PASSWORD,
+    }).expect(200);
+    await newUsernameSession.post('/api/auth/logout').expect(204);
+    await admin.put('/api/admin/settings/profile').send({
+      firstName: `Admin${prefix}`,
+      username: originalAdminProfile.username,
+      currentPassword: process.env.TEST_ADMIN_PASSWORD,
+    }).expect(200);
+    assert.equal((await admin.get('/api/admin/settings/profile').expect(200)).body.profile.username, originalAdminProfile.username);
     await admin
       .post('/api/admin/departments')
       .send({ name: `Integration Department ${prefix}`, isActive: true })
@@ -325,6 +365,15 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .expect(201);
     publicStudentId = publicCreated.body.student.id;
     assert.ok(publicCreated.body.student.username);
+    const duplicateStudentUsername = await admin.put('/api/admin/settings/profile').send({
+      firstName: `Admin${prefix}`,
+      username: publicCreated.body.student.username,
+      currentPassword: process.env.TEST_ADMIN_PASSWORD,
+    }).expect(409);
+    assert.equal(
+      duplicateStudentUsername.body.details.fieldErrors.username,
+      'That username is already in use.',
+    );
     assert.equal(publicCreated.body.student.regionId, regionId);
     assert.equal(publicCreated.body.student.zoneId, zoneId);
     assert.equal(publicCreated.body.student.woredaId, woredaId);
@@ -558,13 +607,11 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     const updatedDepartment = publicDepartments.body.items.find((department) => department.id !== departmentId);
     assert.ok(updatedDepartment);
     const profileChanges = {
-      firstName: updatedFirstName,
-      lastName: 'Updated Student',
       phoneNumber: updatedPhone,
       departmentId: updatedDepartment.id,
-      regionId: newRegionId,
-      zoneId: newZoneId,
-      woredaId: newWoredaId,
+      regionName: `New Region ${prefix}`,
+      zoneName: `New Zone ${prefix}`,
+      woredaName: `New Woreda ${prefix}`,
     };
     await student.put('/api/student/profile')
       .send({ ...profileChanges, phoneNumber: secondPhone })
@@ -598,9 +645,9 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     const persistedProfile = await student.get('/api/student/profile').expect(200);
     assert.equal(persistedProfile.body.profile.phoneNumber, updatedPhone);
     assert.equal(persistedProfile.body.profile.departmentId, updatedDepartment.id);
-    assert.equal(persistedProfile.body.profile.regionId, newRegionId);
-    assert.equal(persistedProfile.body.profile.zoneId, newZoneId);
-    assert.equal(persistedProfile.body.profile.woredaId, newWoredaId);
+    assert.equal(persistedProfile.body.profile.regionName, `New Region ${prefix}`);
+    assert.equal(persistedProfile.body.profile.zoneName, `New Zone ${prefix}`);
+    assert.equal(persistedProfile.body.profile.woredaName, `New Woreda ${prefix}`);
     await database.query(
       `UPDATE app_sessions SET expires_at = now() - interval '1 second' WHERE student_id = $1`,
       [studentId],

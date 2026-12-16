@@ -27,10 +27,10 @@ router.post('/contact/messages', contactLimiter, async (request, response) => {
   if (input.website) throw new HttpError(400, 'We could not process this submission.');
 
   const result = await routeDatabase().query(
-    `INSERT INTO contact_messages (full_name, email, subject, message)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO contact_messages (full_name, email, message)
+     VALUES ($1, $2, $3)
      RETURNING id, submitted_at AS "submittedAt"`,
-    [input.fullName, input.email, input.subject, input.message],
+    [input.fullName, input.email, input.message],
   );
   response.status(201).json({
     item: result.rows[0],
@@ -45,7 +45,7 @@ router.get('/admin/contact-messages', requireAdmin, async (request, response) =>
   const [count, messages] = await Promise.all([
     database.query('SELECT count(*)::int AS total FROM contact_messages'),
     database.query(
-      `SELECT id, full_name AS "fullName", email, subject, message,
+      `SELECT id, full_name AS "fullName", email, message,
               submitted_at AS "submittedAt"
        FROM contact_messages
        ORDER BY submitted_at DESC, id DESC

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'node:crypto';
-import { requireRole } from '../sessions.js';
+import { currentSessionTokenHash, requireRole } from '../sessions.js';
 import { HttpError } from '../errors.js';
 import {
   normalizePhone,
@@ -188,15 +188,67 @@ router.get('/admin/settings/profile', requireAdmin, async (request, response) =>
 router.put('/admin/settings/profile', requireAdmin, async (request, response) => {
   const input = validate(adminProfileUpdateSchema, request.body);
   const profile = await transaction(async (client) => {
-    const result = await client.query(
-      `UPDATE admins
-       SET first_name = $1, last_name = $2, username = $3, updated_at = now()
-       WHERE id = $4
-       RETURNING id, username, first_name, last_name, is_active`,
-      [input.firstName, input.lastName, input.username, request.auth.userId],
+    const accountResult = await client.query(
+      `SELECT username, password_hash
+       FROM admins
+       WHERE id = $1 AND is_active = TRUE
+       FOR UPDATE`,
+      [request.auth.userId],
     );
+    if (!accountResult.rowCount) throw new HttpError(404, 'Administrator account not found.');
+    const account = accountResult.rows[0];
+    const usernameChanged = input.username !== account.username;
+
+    if (usernameChanged) {
+      if (!input.currentPassword) {
+        throw new HttpError(400, 'Enter your current password to change your username.', {
+          fieldErrors: { currentPassword: 'Enter your current password.' },
+        });
+      }
+      if (!(await bcrypt.compare(input.currentPassword, account.password_hash))) {
+        throw new HttpError(401, 'The current password is incorrect.', {
+          fieldErrors: { currentPassword: 'The current password is incorrect.' },
+        });
+      }
+      const duplicate = await client.query(
+        `SELECT id FROM admins WHERE lower(username) = lower($1) AND id <> $2
+         UNION ALL
+         SELECT id FROM students WHERE lower(username) = lower($1)
+         LIMIT 1`,
+        [input.username, request.auth.userId],
+      );
+      if (duplicate.rowCount) {
+        throw new HttpError(409, 'That username is already in use.', {
+          fieldErrors: { username: 'That username is already in use.' },
+        });
+      }
+    }
+
+    let result;
+    try {
+      result = await client.query(
+        `UPDATE admins
+         SET first_name = $1, username = $2, updated_at = now()
+         WHERE id = $3
+         RETURNING id, username, first_name, last_name, is_active`,
+        [input.firstName, input.username, request.auth.userId],
+      );
+    } catch (error) {
+      if (error?.code === '23505') {
+        throw new HttpError(409, 'That username is already in use.', {
+          fieldErrors: { username: 'That username is already in use.' },
+        });
+      }
+      throw error;
+    }
     if (!result.rowCount) throw new HttpError(404, 'Administrator account not found.');
-    await writeAudit(client, request, 'admin.profile.updated', 'admin', request.auth.userId);
+    if (usernameChanged) {
+      await client.query(
+        'DELETE FROM app_sessions WHERE admin_id = $1 AND token_hash <> $2',
+        [request.auth.userId, currentSessionTokenHash(request)],
+      );
+    }
+    await writeAudit(client, request, usernameChanged ? 'admin.username.updated' : 'admin.profile.updated', 'admin', request.auth.userId);
     return adminIdentity(result.rows[0]);
   });
   response.json({ profile });

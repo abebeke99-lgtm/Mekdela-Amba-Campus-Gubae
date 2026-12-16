@@ -1,11 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import {
-  Eye,
-  EyeOff,
-  GraduationCap,
-  ShieldCheck,
-  UserRound,
-} from 'lucide-react';
+import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { api } from './services/api.js';
 import './admin-settings.css';
 
@@ -15,12 +9,19 @@ const EMPTY_PASSWORD = {
   confirmPassword: '',
 };
 
-function AccountInfoCard({ icon: Icon, label, value }) {
-  return <article className="admin-settings-info-card"><span><Icon size={20} /></span><div><small>{label}</small><strong>{value}</strong></div></article>;
-}
-
-function PasswordField({ label, name, value, visible, onChange, onToggle, autoComplete }) {
-  return <label className="admin-settings-field">
+function PasswordField({
+  label,
+  name,
+  value,
+  visible,
+  onChange,
+  onToggle,
+  autoComplete,
+  required = true,
+  error,
+  wide = false,
+}) {
+  return <label className={`admin-settings-field${wide ? ' wide' : ''}`}>
     <span>{label}</span>
     <span className="admin-settings-password-wrap">
       <input
@@ -30,20 +31,30 @@ function PasswordField({ label, name, value, visible, onChange, onToggle, autoCo
         value={value}
         onChange={(event) => onChange(event.target.value)}
         minLength={4}
-        required
+        maxLength={8}
+        required={required}
       />
-      <button type="button" className="admin-settings-password-toggle" aria-label={`${visible ? 'Hide' : 'Show'} ${label}`} onClick={onToggle}>
+      <button
+        type="button"
+        className="admin-settings-password-toggle"
+        aria-label={`${visible ? 'Hide' : 'Show'} ${label}`}
+        onClick={onToggle}
+      >
         {visible ? <EyeOff size={16} /> : <Eye size={16} />}
       </button>
     </span>
+    {error && <small role="alert">{error}</small>}
   </label>;
 }
 
-export default function AdminSettings({ user, authenticated, onUserUpdated }) {
+export default function AdminSettings({ onUserUpdated }) {
   const [profile, setProfile] = useState(null);
+  const [profileDraft, setProfileDraft] = useState(null);
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileError, setProfileError] = useState('');
+  const [profileSaveError, setProfileSaveError] = useState('');
   const [profileErrors, setProfileErrors] = useState({});
+  const [profileCurrentPassword, setProfileCurrentPassword] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileNotice, setProfileNotice] = useState(null);
   const [profileRetry, setProfileRetry] = useState(0);
@@ -52,6 +63,9 @@ export default function AdminSettings({ user, authenticated, onUserUpdated }) {
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordNotice, setPasswordNotice] = useState(null);
   const [passwordError, setPasswordError] = useState('');
+  const usernameChanged = Boolean(
+    profile && profileDraft && profileDraft.username.trim() !== profile.username,
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -59,10 +73,15 @@ export default function AdminSettings({ user, authenticated, onUserUpdated }) {
     setProfileError('');
     api.adminProfile(controller.signal)
       .then(({ profile: nextProfile }) => {
-        if (!controller.signal.aborted) setProfile(nextProfile);
+        if (!controller.signal.aborted) {
+          setProfile(nextProfile);
+          setProfileDraft(nextProfile);
+        }
       })
       .catch((error) => {
-        if (error?.name !== 'AbortError') setProfileError(error?.message || 'Unable to load administrator profile.');
+        if (error?.name !== 'AbortError') {
+          setProfileError(error?.message || 'Unable to load administrator profile.');
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setProfileLoading(false);
@@ -71,37 +90,52 @@ export default function AdminSettings({ user, authenticated, onUserUpdated }) {
   }, [profileRetry]);
 
   function updateProfile(field, value) {
-    setProfile((current) => ({ ...current, [field]: value }));
+    setProfileDraft((current) => ({ ...current, [field]: value }));
     setProfileErrors((current) => ({ ...current, [field]: undefined }));
+    setProfileSaveError('');
     setProfileNotice(null);
+    if (field === 'username' && value.trim() === profile?.username) {
+      setProfileCurrentPassword('');
+      setProfileErrors((current) => ({ ...current, currentPassword: undefined }));
+    }
   }
 
   function cancelProfileChanges() {
+    if (!profile) return;
+    setProfileDraft({ ...profile });
+    setProfileCurrentPassword('');
     setProfileErrors({});
-    setProfileError('');
+    setProfileSaveError('');
     setProfileNotice(null);
-    setProfileRetry((value) => value + 1);
+    setVisiblePasswords((current) => ({ ...current, profileCurrentPassword: false }));
   }
 
   async function saveProfile(event) {
     event.preventDefault();
-    if (profileSaving || !profile) return;
+    if (profileSaving || !profile || !profileDraft) return;
     setProfileSaving(true);
-    setProfileError('');
+    setProfileSaveError('');
     setProfileErrors({});
     setProfileNotice(null);
     try {
-      const { profile: updated } = await api.updateAdminProfile({
-        firstName: profile.firstName,
-        lastName: profile.lastName,
-        username: profile.username,
-      });
+      const values = {
+        firstName: profileDraft.firstName,
+        username: profileDraft.username,
+      };
+      if (usernameChanged) values.currentPassword = profileCurrentPassword;
+      const { profile: updated } = await api.updateAdminProfile(values);
       setProfile(updated);
-      onUserUpdated(updated);
-      setProfileNotice({ type: 'success', text: 'Profile information saved.' });
+      setProfileDraft(updated);
+      setProfileCurrentPassword('');
+      setVisiblePasswords((current) => ({ ...current, profileCurrentPassword: false }));
+      onUserUpdated?.(updated);
+      setProfileNotice({ type: 'success', text: 'Account information saved.' });
     } catch (error) {
-      setProfileError(error?.message || 'Unable to save profile information.');
-      setProfileErrors(error?.details?.fieldErrors || {});
+      const fieldErrors = error?.details?.fieldErrors || {};
+      setProfileErrors(fieldErrors);
+      if (!Object.keys(fieldErrors).length) {
+        setProfileSaveError(error?.message || 'Unable to save account information.');
+      }
     } finally {
       setProfileSaving(false);
     }
@@ -117,7 +151,7 @@ export default function AdminSettings({ user, authenticated, onUserUpdated }) {
     setPasswords(EMPTY_PASSWORD);
     setPasswordError('');
     setPasswordNotice(null);
-    setVisiblePasswords({});
+    setVisiblePasswords((current) => ({ ...current, currentPassword: false, newPassword: false, confirmPassword: false }));
   }
 
   async function changePassword(event) {
@@ -131,6 +165,10 @@ export default function AdminSettings({ user, authenticated, onUserUpdated }) {
       setPasswordError('New password and confirmation do not match.');
       return;
     }
+    if (passwords.newPassword === passwords.currentPassword) {
+      setPasswordError('New password must be different from the current password.');
+      return;
+    }
     setPasswordSaving(true);
     setPasswordError('');
     setPasswordNotice(null);
@@ -140,7 +178,7 @@ export default function AdminSettings({ user, authenticated, onUserUpdated }) {
         newPassword: passwords.newPassword,
       });
       setPasswords(EMPTY_PASSWORD);
-      setVisiblePasswords({});
+      setVisiblePasswords((current) => ({ ...current, currentPassword: false, newPassword: false, confirmPassword: false }));
       setPasswordNotice({ type: 'success', text: result.message || 'Password updated successfully.' });
     } catch (error) {
       setPasswordError(error?.message || 'Unable to update password.');
@@ -151,39 +189,44 @@ export default function AdminSettings({ user, authenticated, onUserUpdated }) {
 
   return <div className="admin-page-content admin-settings-page">
     <section className="admin-page-intro">
-      <div><p>WORKSPACE | SETTINGS</p><h1>Settings</h1><span>Session and registry connection details.</span></div>
+      <div><p>WORKSPACE | SETTINGS</p><h1>Settings</h1><span>Manage your administrator account.</span></div>
       <span className="admin-page-intro-icon"><ShieldCheck size={22} /></span>
     </section>
 
-    <section className="admin-settings-info-grid" aria-label="Read-only system information">
-      <AccountInfoCard icon={GraduationCap} label="Institution" value={<>Mekdela Amba Campus Gubae<br /><span lang="am">መቅደላ አምባ ግቢ ጉባኤ</span></>} />
-      <AccountInfoCard icon={UserRound} label="Account Role" value={user?.role === 'admin' ? 'Administrator access' : user?.role || 'Role unavailable'} />
-      <AccountInfoCard icon={ShieldCheck} label="Session Security" value={authenticated ? 'Authenticated using the backend session' : 'Session not authenticated'} />
-    </section>
-
     <section className="admin-settings-section" aria-labelledby="admin-profile-title">
-      <header><div><p>ADMINISTRATOR ACCOUNT</p><h2 id="admin-profile-title">Profile Information</h2><span>Update your administrator profile details.</span></div></header>
+      <header><div><p>ADMINISTRATOR ACCOUNT</p><h2 id="admin-profile-title">Account Information</h2><span>Update your administrator account details.</span></div></header>
       {profileNotice && <p className={`admin-settings-notice ${profileNotice.type}`} role="status">{profileNotice.text}</p>}
       {profileError && <div className="admin-settings-error" role="alert"><span>{profileError}</span><button type="button" className="admin-secondary" onClick={() => setProfileRetry((value) => value + 1)}>Retry</button></div>}
+      {profileSaveError && <p className="admin-settings-error" role="alert">{profileSaveError}</p>}
       {profileLoading
         ? <p className="admin-settings-loading"><span className="admin-spinner small" /> Loading administrator profile…</p>
-        : profile && <form className="admin-settings-form" onSubmit={saveProfile}>
+        : profileDraft && <form className="admin-settings-form" onSubmit={saveProfile}>
           <label className="admin-settings-field">
             <span>First Name</span>
-            <input value={profile.firstName || ''} onChange={(event) => updateProfile('firstName', event.target.value)} maxLength={80} required />
+            <input value={profileDraft.firstName || ''} onChange={(event) => updateProfile('firstName', event.target.value)} maxLength={80} required />
             {profileErrors.firstName && <small role="alert">{profileErrors.firstName}</small>}
           </label>
           <label className="admin-settings-field">
-            <span>Last Name</span>
-            <input value={profile.lastName || ''} onChange={(event) => updateProfile('lastName', event.target.value)} maxLength={80} required />
-            {profileErrors.lastName && <small role="alert">{profileErrors.lastName}</small>}
-          </label>
-          <label className="admin-settings-field">
             <span>Username</span>
-            <input autoComplete="username" value={profile.username || ''} onChange={(event) => updateProfile('username', event.target.value)} maxLength={80} required />
+            <input autoComplete="username" value={profileDraft.username || ''} onChange={(event) => updateProfile('username', event.target.value)} maxLength={80} required />
             {profileErrors.username && <small role="alert">{profileErrors.username}</small>}
           </label>
-          <p className="admin-settings-supported-fields">Email and phone number are not stored for administrator accounts.</p>
+          {usernameChanged && <PasswordField
+            label="Current Password"
+            name="profileCurrentPassword"
+            autoComplete="current-password"
+            value={profileCurrentPassword}
+            visible={Boolean(visiblePasswords.profileCurrentPassword)}
+            onChange={(value) => {
+              setProfileCurrentPassword(value);
+              setProfileErrors((current) => ({ ...current, currentPassword: undefined }));
+              setProfileSaveError('');
+            }}
+            onToggle={() => setVisiblePasswords((current) => ({ ...current, profileCurrentPassword: !current.profileCurrentPassword }))}
+            error={profileErrors.currentPassword}
+            required
+            wide
+          />}
           <div className="admin-settings-actions">
             <button type="button" className="admin-secondary" onClick={cancelProfileChanges} disabled={profileSaving}>Cancel</button>
             <button type="submit" className="admin-primary" disabled={profileSaving}>{profileSaving ? 'Saving…' : 'Save Changes'}</button>

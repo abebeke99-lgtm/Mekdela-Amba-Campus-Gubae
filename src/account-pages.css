@@ -7,6 +7,19 @@
   color: #243247;
 }
 
+.account-page-login {
+  padding: 40px 24px;
+}
+
+.account-login-layout {
+  display: grid;
+  width: min(100%, 1032px);
+  grid-template-columns: repeat(2, minmax(0, 480px));
+  align-items: center;
+  justify-content: center;
+  gap: clamp(24px, 5vw, 72px);
+}
+
 .account-card {
   width: min(100%, 480px);
   padding: 36px;
@@ -14,6 +27,31 @@
   border-radius: 18px;
   background: #fff;
   box-shadow: 0 18px 55px rgba(23, 54, 93, 0.1);
+}
+
+.account-login-card {
+  width: 100%;
+}
+
+.account-login-card input[type="password"]::-ms-reveal,
+.account-login-card input[type="password"]::-ms-clear {
+  display: none;
+}
+
+.account-login-illustration {
+  width: 100%;
+  max-width: 480px;
+  overflow: hidden;
+  border: 1px solid #dce6f2;
+  border-radius: 18px;
+  background: #eef4fb;
+  box-shadow: 0 18px 55px rgba(23, 54, 93, 0.08);
+}
+
+.account-login-illustration img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 .account-card-registration {
@@ -256,10 +294,25 @@
   font-weight: 600;
 }
 
+@media (max-width: 760px) {
+  .account-login-layout {
+    width: min(100%, 480px);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .account-login-illustration {
+    display: none;
+  }
+}
+
 @media (max-width: 600px) {
   .account-page {
     padding: 20px 14px;
     align-items: start;
+  }
+
+  .account-page-login {
+    align-items: center;
   }
 
   .account-card {

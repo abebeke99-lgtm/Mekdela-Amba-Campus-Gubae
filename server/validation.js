@@ -12,8 +12,8 @@ export const adminLoginSchema = z.object({
 }).strict();
 export const adminProfileUpdateSchema = z.object({
   firstName: name,
-  lastName: name,
   username: name,
+  currentPassword: z.string().min(1).max(256).optional(),
 }).strict();
 export const adminPasswordUpdateSchema = z.object({
   currentPassword: password,
@@ -81,13 +81,11 @@ export const studentUpdateSchema = z.object({
 }).strict();
 
 export const studentProfileUpdateSchema = z.object({
-  firstName: name,
-  lastName: name,
   phoneNumber: phone,
   departmentId: uuid,
-  regionId: uuid,
-  zoneId: uuid,
-  woredaId: uuid,
+  regionName: name,
+  zoneName: name,
+  woredaName: name,
 }).strict();
 
 export const studentAccountUpdateSchema = z.object({
@@ -102,7 +100,6 @@ export const studentPasswordUpdateSchema = z.object({
 export const contactMessageSchema = z.object({
   fullName: z.string().trim().min(1).max(120),
   email: z.string().trim().email().max(254),
-  subject: z.string().trim().min(1).max(160),
   message: z.string().trim().min(1).max(4000),
   website: z.string().trim().max(200).optional(),
 }).strict();

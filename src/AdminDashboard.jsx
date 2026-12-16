@@ -588,7 +588,7 @@ export default function AdminDashboard() {
             : contactMessages.length === 0
               ? !contactMessagesError && <section className="admin-contact-empty">No contact messages have been received.</section>
               : <div className="admin-contact-list">{contactMessages.map((item) => <article className="admin-contact-message" key={item.id}>
-                <header><div><h2>{item.subject}</h2><p>{item.fullName} <span>·</span> {item.email}</p></div><time>{formatContactDate(item.submittedAt)}</time></header>
+                <header><div><h2>{item.fullName}</h2><p>{item.email}</p></div><time>{formatContactDate(item.submittedAt)}</time></header>
                 <p className="admin-contact-message-body">{item.message}</p>
               </article>)}</div>}
           {contactMessagesTotal > 20 && <footer className="admin-table-footer"><span>Showing <strong>{(contactMessagesPage - 1) * 20 + 1} to {Math.min(contactMessagesPage * 20, contactMessagesTotal)}</strong> of <strong>{contactMessagesTotal}</strong> messages</span><div><button onClick={() => setContactMessagesPage((value) => Math.max(1, value - 1))} disabled={contactMessagesPage <= 1 || loadingContactMessages}><ArrowLeft size={15} />Previous</button><button onClick={() => setContactMessagesPage((value) => Math.min(contactMessagesPageCount, value + 1))} disabled={contactMessagesPage >= contactMessagesPageCount || loadingContactMessages}>Next<ArrowRight size={15} /></button></div></footer>}
@@ -603,8 +603,6 @@ export default function AdminDashboard() {
         />}
 
         {activePage === 'Settings' && <AdminSettings
-          user={user}
-          authenticated={session.status === 'authenticated'}
           onUserUpdated={(updatedUser) => setSession((current) => ({
             ...current,
             user: { ...current.user, ...updatedUser },

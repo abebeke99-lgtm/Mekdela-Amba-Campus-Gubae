@@ -5,6 +5,8 @@ import {
   CheckCircle2,
   GraduationCap,
 } from 'lucide-react';
+import PasswordField from './components/PasswordField.jsx';
+import campusStudentsIllustration from './assets/campus-students.svg';
 import { api } from './services/api.js';
 import { subscribeToDepartmentUpdates } from './services/departmentEvents.js';
 import './account-pages.css';
@@ -18,6 +20,7 @@ function dashboardPath(role) {
 export function LoginPage() {
   const [checkingSession, setCheckingSession] = useState(true);
   const [identifier, setIdentifier] = useState('');
+  const [passwordShown, setPasswordShown] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const registered = new URLSearchParams(window.location.search).get('registered') === '1';
@@ -71,46 +74,56 @@ export function LoginPage() {
   }
 
   return (
-    <main className="account-page">
-      <section className="account-card" aria-labelledby="login-title">
-        <div className="account-heading">
-          <h1 id="login-title">Sign in</h1>
-        </div>
-        {registered && (
-          <div className="account-notice account-notice-success" role="status">
-            <CheckCircle2 size={18} />
-            <span>Registration complete. Sign in with your first name and password.</span>
+    <main className="account-page account-page-login">
+      <div className="account-login-layout">
+        <section className="account-card account-login-card" aria-labelledby="login-title">
+          <div className="account-heading">
+            <h1 id="login-title">Sign in</h1>
           </div>
-        )}
-        {error && <div className="account-notice account-notice-error" role="alert">{error}</div>}
-        <form className="account-form" onSubmit={submit}>
-          <label>
-            <span>Username or First Name</span>
-            <input
-              autoComplete="username"
-              name="identifier"
-              value={identifier}
-              onChange={(event) => setIdentifier(event.target.value)}
-              required
-              maxLength={80}
-            />
-          </label>
-          <label>
-            <span>Password</span>
-            <input
-              autoComplete="current-password"
-              name="password"
-              type="password"
-              required
-            />
-          </label>
-          <button className="account-submit" type="submit" disabled={submitting}>
-            {submitting ? 'Signing in…' : 'Sign in'} <ArrowRight size={17} />
-          </button>
-        </form>
-        <p className="account-switch">New student? <a href="/register">Register here</a></p>
-        <a className="account-back-link" href="/"><ArrowLeft size={16} /> Back to Home</a>
-      </section>
+          {registered && (
+            <div className="account-notice account-notice-success" role="status">
+              <CheckCircle2 size={18} />
+              <span>Registration complete. Sign in with your first name and password.</span>
+            </div>
+          )}
+          {error && <div className="account-notice account-notice-error" role="alert">{error}</div>}
+          <form className="account-form" onSubmit={submit}>
+            <label>
+              <span>Username or First Name</span>
+              <input
+                autoComplete="username"
+                name="identifier"
+                value={identifier}
+                onChange={(event) => setIdentifier(event.target.value)}
+                required
+                maxLength={80}
+              />
+            </label>
+            <label>
+              <span>Password</span>
+              <PasswordField
+                name="password"
+                label="password"
+                shown={passwordShown}
+                onToggle={() => setPasswordShown((shown) => !shown)}
+                autoComplete="current-password"
+                required
+              />
+            </label>
+            <button className="account-submit" type="submit" disabled={submitting}>
+              {submitting ? 'Signing in…' : 'Sign in'} <ArrowRight size={17} />
+            </button>
+          </form>
+          <p className="account-switch">New student? <a href="/register">Register here</a></p>
+          <a className="account-back-link" href="/"><ArrowLeft size={16} /> Back to Home</a>
+        </section>
+        <div className="account-login-illustration">
+          <img
+            src={campusStudentsIllustration}
+            alt="Students standing together in front of a campus building."
+          />
+        </div>
+      </div>
     </main>
   );
 }

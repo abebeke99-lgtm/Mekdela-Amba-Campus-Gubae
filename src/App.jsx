@@ -23,18 +23,18 @@ const EMPTY_FIELDS = {
   lastName: '',
   phoneNumber: '',
   departmentId: '',
-  regionId: '',
-  zoneId: '',
-  woredaId: '',
+  regionName: '',
+  zoneName: '',
+  woredaName: '',
 };
 const REGISTRATION_ERROR_KEYS = {
   firstName: ['firstName', 'first_name'],
   lastName: ['lastName', 'last_name'],
   phoneNumber: ['phoneNumber', 'phone_number'],
   departmentId: ['departmentId', 'department_id'],
-  regionId: ['regionId', 'region_id'],
-  zoneId: ['zoneId', 'zone_id'],
-  woredaId: ['woredaId', 'woreda_id'],
+  regionName: ['regionName', 'region_name'],
+  zoneName: ['zoneName', 'zone_name'],
+  woredaName: ['woredaName', 'woreda_name'],
 };
 
 const NAV_ITEMS = [
@@ -80,9 +80,9 @@ function profileFields(profile) {
     lastName: profile?.lastName || '',
     phoneNumber: profile?.phoneNumber || '',
     departmentId: String(profile?.departmentId || profile?.department?.id || ''),
-    regionId: String(profile?.regionId || profile?.region?.id || ''),
-    zoneId: String(profile?.zoneId || profile?.zone?.id || ''),
-    woredaId: String(profile?.woredaId || profile?.woreda?.id || ''),
+    regionName: profile?.region?.name || profile?.regionName || '',
+    zoneName: profile?.zone?.name || profile?.zoneName || '',
+    woredaName: profile?.woreda?.name || profile?.woredaName || '',
   };
 }
 
@@ -124,18 +124,12 @@ function App() {
   const [profile, setProfile] = useState(null);
   const [stats, setStats] = useState(null);
   const [departments, setDepartments] = useState([]);
-  const [regions, setRegions] = useState([]);
-  const [zones, setZones] = useState([]);
-  const [woredas, setWoredas] = useState([]);
   const [fields, setFields] = useState(EMPTY_FIELDS);
   const [accountUsername, setAccountUsername] = useState('');
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [profileRetry, setProfileRetry] = useState(0);
   const [loadingDepartments, setLoadingDepartments] = useState(false);
-  const [loadingRegions, setLoadingRegions] = useState(false);
-  const [loadingZones, setLoadingZones] = useState(false);
-  const [loadingWoredas, setLoadingWoredas] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
@@ -256,54 +250,6 @@ function App() {
     return () => controller.abort();
   }, [session.status]);
 
-  useEffect(() => {
-    if (session.status !== 'authenticated') return undefined;
-    const controller = new AbortController();
-    setLoadingRegions(true);
-    api.studentRegions(controller.signal)
-      .then(setRegions)
-      .catch((error) => {
-        handleStudentError(error);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadingRegions(false);
-      });
-    return () => controller.abort();
-  }, [session.status]);
-
-  useEffect(() => {
-    setZones([]);
-    setWoredas([]);
-    if (!fields.regionId || session.status !== 'authenticated') return undefined;
-    const controller = new AbortController();
-    setLoadingZones(true);
-    api.studentZones(fields.regionId, controller.signal)
-      .then(setZones)
-      .catch((error) => {
-        handleStudentError(error);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadingZones(false);
-      });
-    return () => controller.abort();
-  }, [fields.regionId, session.status]);
-
-  useEffect(() => {
-    setWoredas([]);
-    if (!fields.zoneId || session.status !== 'authenticated') return undefined;
-    const controller = new AbortController();
-    setLoadingWoredas(true);
-    api.studentWoredas(fields.zoneId, controller.signal)
-      .then(setWoredas)
-      .catch((error) => {
-        handleStudentError(error);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadingWoredas(false);
-      });
-    return () => controller.abort();
-  }, [fields.zoneId, session.status]);
-
   async function saveAccount(event) {
     event.preventDefault();
     if (savingSettings) return;
@@ -380,21 +326,6 @@ function App() {
     setRegistrationErrors((current) => ({ ...current, [name]: '' }));
   }
 
-  function changeLocation(name, value) {
-    setFields((current) => ({
-      ...current,
-      [name]: value,
-      ...(name === 'regionId' ? { zoneId: '', woredaId: '' } : {}),
-      ...(name === 'zoneId' ? { woredaId: '' } : {}),
-    }));
-    setRegistrationErrors((current) => ({
-      ...current,
-      [name]: '',
-      ...(name === 'regionId' ? { zoneId: '', woredaId: '' } : {}),
-      ...(name === 'zoneId' ? { woredaId: '' } : {}),
-    }));
-  }
-
   async function saveRegistration(event) {
     event.preventDefault();
     if (saving) return;
@@ -405,13 +336,11 @@ function App() {
       return;
     }
     const errors = {
-      firstName: fields.firstName.trim() ? '' : 'First name is required.',
-      lastName: fields.lastName.trim() ? '' : 'Last name is required.',
       phoneNumber: validPhone(fields.phoneNumber) ? '' : 'Enter a phone number containing 7 to 15 digits.',
       departmentId: departments.some((item) => String(item.id) === fields.departmentId) ? '' : 'Select a department.',
-      regionId: regions.some((item) => String(item.id) === fields.regionId) ? '' : 'Select a region.',
-      zoneId: zones.some((item) => String(item.id) === fields.zoneId) ? '' : 'Select a zone for this region.',
-      woredaId: woredas.some((item) => String(item.id) === fields.woredaId) ? '' : 'Select a woreda for this zone.',
+      regionName: fields.regionName.trim() ? '' : 'Region is required.',
+      zoneName: fields.zoneName.trim() ? '' : 'Zone is required.',
+      woredaName: fields.woredaName.trim() ? '' : 'Woreda is required.',
     };
     setRegistrationErrors(errors);
     if (Object.values(errors).some(Boolean)) {
@@ -420,13 +349,11 @@ function App() {
     }
 
     const values = {
-      firstName: fields.firstName.trim(),
-      lastName: fields.lastName.trim(),
       phoneNumber: fields.phoneNumber.trim(),
       departmentId: fields.departmentId,
-      regionId: fields.regionId,
-      zoneId: fields.zoneId,
-      woredaId: fields.woredaId,
+      regionName: fields.regionName.trim(),
+      zoneName: fields.zoneName.trim(),
+      woredaName: fields.woredaName.trim(),
     };
     setSaving(true);
     try {
@@ -570,15 +497,15 @@ function App() {
               ) : editingRegistration ? (
                 <form className="registration-form" onSubmit={saveRegistration} noValidate>
                   <div className="form-grid">
-                    <Field label="First Name" error={registrationErrors.firstName}><input autoComplete="given-name" maxLength="80" value={fields.firstName} onChange={(event) => changeField('firstName', event.target.value)} aria-invalid={Boolean(registrationErrors.firstName)} required /></Field>
-                    <Field label="Last Name" error={registrationErrors.lastName}><input autoComplete="family-name" maxLength="80" value={fields.lastName} onChange={(event) => changeField('lastName', event.target.value)} aria-invalid={Boolean(registrationErrors.lastName)} required /></Field>
+                    <Field label="First Name"><input autoComplete="given-name" maxLength="80" value={fields.firstName} readOnly /></Field>
+                    <Field label="Last Name"><input autoComplete="family-name" maxLength="80" value={fields.lastName} readOnly /></Field>
                     <Field label="Phone Number" error={registrationErrors.phoneNumber}><input type="tel" autoComplete="tel" inputMode="tel" maxLength="24" value={fields.phoneNumber} onChange={(event) => changeField('phoneNumber', event.target.value)} pattern="[+()0-9. -]{7,24}" title="Enter a phone number containing 7 to 15 digits." aria-invalid={Boolean(registrationErrors.phoneNumber)} required /></Field>
                     <Field label="Department" error={registrationErrors.departmentId}><SelectField value={fields.departmentId} onChange={(value) => changeField('departmentId', value)} disabled={loadingDepartments} placeholder={loadingDepartments ? 'Loading departments…' : 'Select Your Department'} items={departments} invalid={Boolean(registrationErrors.departmentId)} /></Field>
-                    <Field label="Region" error={registrationErrors.regionId}><SelectField value={fields.regionId} onChange={(value) => changeLocation('regionId', value)} disabled={loadingRegions} placeholder={loadingRegions ? 'Loading regions…' : 'Select region'} items={regions} invalid={Boolean(registrationErrors.regionId)} /></Field>
-                    <Field label="Zone" error={registrationErrors.zoneId}><SelectField value={fields.zoneId} onChange={(value) => changeLocation('zoneId', value)} disabled={!fields.regionId || loadingZones} placeholder={!fields.regionId ? 'Select a region first' : loadingZones ? 'Loading zones…' : 'Select zone'} items={zones} invalid={Boolean(registrationErrors.zoneId)} /></Field>
-                    <Field label="Woreda" error={registrationErrors.woredaId}><SelectField value={fields.woredaId} onChange={(value) => changeField('woredaId', value)} disabled={!fields.zoneId || loadingWoredas} placeholder={!fields.zoneId ? 'Select a zone first' : loadingWoredas ? 'Loading woredas…' : 'Select woreda'} items={woredas} invalid={Boolean(registrationErrors.woredaId)} /></Field>
+                    <Field label="Region" error={registrationErrors.regionName}><input type="text" maxLength="80" value={fields.regionName} onChange={(event) => changeField('regionName', event.target.value)} aria-invalid={Boolean(registrationErrors.regionName)} required /></Field>
+                    <Field label="Zone" error={registrationErrors.zoneName}><input type="text" maxLength="80" value={fields.zoneName} onChange={(event) => changeField('zoneName', event.target.value)} aria-invalid={Boolean(registrationErrors.zoneName)} required /></Field>
+                    <Field label="Woreda" error={registrationErrors.woredaName}><input type="text" maxLength="80" value={fields.woredaName} onChange={(event) => changeField('woredaName', event.target.value)} aria-invalid={Boolean(registrationErrors.woredaName)} required /></Field>
                   </div>
-                  <div className="form-footer"><p>Update only your own registration. Registration status is managed by the university.</p><div className="registration-actions"><button className="secondary-button" type="button" onClick={() => { setFields(profileFields(profile)); setEditingRegistration(false); setNotice(null); }}>Cancel</button><button className="primary-button submit-button" type="submit" disabled={saving || loadingDepartments || loadingRegions || loadingZones || loadingWoredas}><CheckCircle2 size={17} />{saving ? 'Saving…' : 'Save Changes'}</button></div></div>
+                  <div className="form-footer"><p>Update only your own registration. Registration status is managed by the university.</p><div className="registration-actions"><button className="secondary-button" type="button" onClick={() => { setFields(profileFields(profile)); setEditingRegistration(false); setNotice(null); }}>Cancel</button><button className="primary-button submit-button" type="submit" disabled={saving || loadingDepartments}><CheckCircle2 size={17} />{saving ? 'Saving…' : 'Save Changes'}</button></div></div>
                 </form>
               ) : (
                 <div className="registration-view">

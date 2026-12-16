@@ -5,6 +5,7 @@ import { normalizePhone, studentProfileUpdateSchema, validate } from '../validat
 import {
   findStudent,
   requireActiveDepartment,
+  resolveLocationNames,
   routeDatabase,
   transaction,
   writeAudit,
@@ -39,20 +40,19 @@ router.put('/student/profile', requireStudent, async (request, response) => {
     if (existing.rows[0].department_id !== input.departmentId) {
       await requireActiveDepartment(client, input.departmentId);
     }
+    const { regionId, zoneId, woredaId } = await resolveLocationNames(client, input);
     const result = await client.query(
       `UPDATE students
-       SET first_name = $1, last_name = $2, phone_number = $3,
-           department_id = $4, region_id = $5, zone_id = $6, woreda_id = $7,
+       SET phone_number = $1, department_id = $2,
+           region_id = $3, zone_id = $4, woreda_id = $5,
            updated_at = now()
-       WHERE id = $8 RETURNING id`,
+       WHERE id = $6 RETURNING id`,
       [
-        input.firstName,
-        input.lastName,
         normalizePhone(input.phoneNumber),
         input.departmentId,
-        input.regionId,
-        input.zoneId,
-        input.woredaId,
+        regionId,
+        zoneId,
+        woredaId,
         request.auth.userId,
       ],
     );
