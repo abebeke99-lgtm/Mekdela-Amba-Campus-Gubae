@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from './services/api.js';
+import PasswordField from './components/PasswordField.jsx';
 import { passwordLengthError } from './utils/passwordValidation.js';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 
@@ -602,8 +603,8 @@ function App() {
                   <h3>{t('Change password')}</h3>
                   <p>{t('Choose a password with at least 12 characters and no more than 72 UTF-8 bytes.')}</p>
                   <form className="settings-form" onSubmit={changePassword}>
-                    <label className="form-field"><span>{t('Current password')}<b aria-hidden="true">*</b></span><input name="currentPassword" type="password" autoComplete="current-password" required /></label>
-                    <label className="form-field"><span>{t('New password')}<b aria-hidden="true">*</b></span><input name="newPassword" type="password" autoComplete="new-password" minLength={12} required /></label>
+                    <label className="form-field"><span>{t('Current password')}<b aria-hidden="true">*</b></span><PasswordField name="currentPassword" label="Current password" autoComplete="current-password" required /></label>
+                    <label className="form-field"><span>{t('New password')}<b aria-hidden="true">*</b></span><PasswordField name="newPassword" label="New password" autoComplete="new-password" minLength={12} required /></label>
                     <div className="settings-form-actions">
                       <button className="primary-button" type="submit" disabled={changingPassword}>{changingPassword ? t('Updating…') : t('Change password')}</button>
                       <button className="secondary-button" type="button" onClick={(event) => { event.currentTarget.form.reset(); setNotice(null); }} disabled={changingPassword}>{t('Cancel')}</button>

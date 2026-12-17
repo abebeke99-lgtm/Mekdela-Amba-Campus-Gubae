@@ -13,6 +13,7 @@ import {
   UserX,
   X,
 } from 'lucide-react';
+import PasswordField from './components/PasswordField.jsx';
 import { api } from './services/api.js';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import { passwordLengthError } from './utils/passwordValidation.js';
@@ -401,8 +402,8 @@ export default function AdminUserManagement({
         <header><div><small>{t('SECURE ACCOUNT ACTION')}</small><h2 id="admin-password-reset-title">{t('Reset Password')}</h2></div><button className="admin-close" type="button" aria-label={t('Close dialog')} disabled={Boolean(pendingAction)} onClick={() => setPasswordUser(null)}><X size={19} /></button></header>
         <form className="admin-edit-form" onSubmit={resetPassword}>
           <p className="admin-user-reset-note">{t('Set a temporary password with at least 12 characters and no more than 72 UTF-8 bytes. It will be hashed, active sessions will be revoked, and the password will not be shown again after saving. Share it through a trusted channel.')}</p>
-          <label>{t('Temporary password')}<input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={12} required /></label>
-          <label>{t('Confirm temporary password')}<input type="password" autoComplete="new-password" value={passwordConfirmation} onChange={(event) => setPasswordConfirmation(event.target.value)} minLength={12} required /></label>
+          <label>{t('Temporary password')}<PasswordField name="temporaryPassword" label="Temporary password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={12} required /></label>
+          <label>{t('Confirm temporary password')}<PasswordField name="passwordConfirmation" label="Confirm temporary password" autoComplete="new-password" value={passwordConfirmation} onChange={(event) => setPasswordConfirmation(event.target.value)} minLength={12} required /></label>
           {dialogError && <p className="admin-form-error" role="alert">{t(dialogError)}</p>}
           <div className="admin-modal-actions"><button className="admin-secondary" type="button" onClick={() => setPasswordUser(null)} disabled={Boolean(pendingAction)}>{t('Cancel')}</button><button className="admin-primary" type="submit" disabled={Boolean(pendingAction)}>{pendingAction ? t('Resetting…') : t('Reset Password')}</button></div>
         </form>

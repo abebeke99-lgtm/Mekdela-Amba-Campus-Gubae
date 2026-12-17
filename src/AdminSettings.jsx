@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import PasswordInput from './components/PasswordField.jsx';
 import { api } from './services/api.js';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import { useSystemStatus } from './system/SystemStatusProvider.jsx';
@@ -17,25 +17,19 @@ function PasswordField({ label, name, value, visible, onChange, onToggle, autoCo
   const { t } = useTranslation();
   return <label className="admin-settings-field">
     <span>{t(label)}</span>
-    <span className="admin-settings-password-wrap">
-      <input
-        type={visible ? 'text' : 'password'}
-        name={name}
-        autoComplete={autoComplete}
-        value={value}
-        minLength={autoComplete === 'current-password' ? undefined : 12}
-        onChange={(event) => onChange(event.target.value)}
-        required
-      />
-      <button
-        type="button"
-        className="admin-settings-password-toggle"
-        aria-label={t(visible ? 'Hide password' : 'Show password')}
-        onClick={onToggle}
-      >
-        {visible ? <EyeOff size={16} /> : <Eye size={16} />}
-      </button>
-    </span>
+    <PasswordInput
+      name={name}
+      label={label}
+      autoComplete={autoComplete}
+      value={value}
+      minLength={autoComplete === 'current-password' ? undefined : 12}
+      onChange={(event) => onChange(event.target.value)}
+      required
+      shown={visible}
+      onToggle={onToggle}
+      className="admin-settings-password-wrap"
+      toggleClassName="admin-settings-password-toggle"
+    />
     {error && <small role="alert">{t(error)}</small>}
   </label>;
 }

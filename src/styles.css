@@ -175,9 +175,11 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .login-form input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgb(36 91 145 / 14%); }
 .password-field { position: relative; display: block; width: 100%; min-width: 0; }
 .password-field > input { padding-right: 44px !important; }
-.password-visibility { position: absolute; top: 50%; right: 5px; display: grid; width: 32px; height: 32px; place-items: center; transform: translateY(-50%); border: 0; border-radius: 6px; color: #64748b; background: transparent; }
+.password-visibility { position: absolute; top: 50%; right: 5px; display: grid; width: 32px; height: 32px; place-items: center; padding: 0; transform: translateY(-50%); border: 0; border-radius: 6px; color: #64748b; background: transparent; cursor: pointer; }
 .password-visibility:hover { color: var(--navy); background: var(--active); }
 .password-visibility:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.password-field > input::-ms-reveal,
+.password-field > input::-ms-clear { display: none; }
 .login-submit { width: 100%; min-height: 46px; margin-top: 3px; border-radius: 8px; }
 .login-navigation { display: grid; gap: 8px; margin-top: 14px; }
 .login-navigation-link { display: flex; width: 100%; min-height: 46px; align-items: center; justify-content: center; gap: 9px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--blue); background: var(--surface); font-size: 12px; font-weight: 600; text-decoration: none; transition: border-color .16s, color .16s, background .16s; }

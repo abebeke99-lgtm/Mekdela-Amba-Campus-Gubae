@@ -33,21 +33,40 @@ const FEATURES = [
   { title: 'Student Dashboard', description: 'Students can review their registration status and account details.', icon: Monitor },
   { title: 'Administrative Management', description: 'Authorized administrators can manage student registrations and records.', icon: ShieldCheck },
 ];
+const HOME_CAROUSEL_IMAGES = [
+  { src: '/images/home/psalms-cover.jpg', alt: 'The Psalms of David book cover in Amharic and English.' },
+  { src: '/images/home/psalms-book.jpg', alt: 'Religious books, including a red Psalms volume.' },
+  { src: '/images/home/trinity.jpg', alt: 'An Ethiopian Orthodox icon of the Holy Trinity.' },
+  { src: '/images/home/gabriel.jpg', alt: 'Saint Gabriel depicted in an Ethiopian Orthodox icon.' },
+  { src: '/images/home/medhanealem.jpg', alt: 'An icon of Jesus Christ, venerated as Medhanealem.' },
+  { src: '/images/home/mariam.jpg', alt: 'The Virgin Mary holding the Child Jesus.' },
+];
 
-function CampusImage() {
+function HomeImageCarousel() {
   const { t } = useTranslation();
-  const [unavailable, setUnavailable] = useState(false);
+  const [touching, setTouching] = useState(false);
   return (
-    <div className={`campus-visual ${unavailable ? 'campus-visual-fallback' : ''}`}>
-      {!unavailable && (
-        <img
-          src="https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&w=1600&q=85"
-          alt="Illustrative university campus architecture"
-          onError={() => setUnavailable(true)}
-        />
-      )}
-      <div className="campus-visual-shade" />
-      <div className="campus-image-note">{t('Illustrative campus image')}</div>
+    <div
+      className={`home-carousel${touching ? ' home-carousel-touching' : ''}`}
+      role="region"
+      aria-label={t('Campus and community images')}
+      tabIndex={0}
+      onTouchStart={() => setTouching(true)}
+      onTouchEnd={() => setTouching(false)}
+      onTouchCancel={() => setTouching(false)}
+    >
+      <div className="home-carousel-track">
+        <div className="home-carousel-group">
+          {HOME_CAROUSEL_IMAGES.map(({ src, alt }) => (
+            <img key={src} src={src} alt={t(alt)} />
+          ))}
+        </div>
+        <div className="home-carousel-group" aria-hidden="true">
+          {HOME_CAROUSEL_IMAGES.map(({ src }) => (
+            <img key={src} src={src} alt="" />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -159,12 +178,9 @@ function HomePage() {
       <section className="public-hero">
         <div className="public-hero-inner">
           <div className="public-hero-copy">
-            <p className="public-eyebrow"><span /> {t('STUDENT REGISTRATION SYSTEM')}</p>
             <h1>{t('Welcome to')} <span>Mekdela Amba Campus Gubae</span></h1>
-            <p className="public-hero-subtitle">{t('A clear starting point for student registration and academic services.')}</p>
-            <p className="public-hero-description">{t('Explore academic departments, register as a student, and access your university services through our secure Student Registration System.')}</p>
           </div>
-          <CampusImage />
+          <HomeImageCarousel />
         </div>
       </section>
 

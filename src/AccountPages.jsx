@@ -22,7 +22,6 @@ export function LoginPage() {
   const { t } = useTranslation();
   const [checkingSession, setCheckingSession] = useState(true);
   const [identifier, setIdentifier] = useState('');
-  const [passwordShown, setPasswordShown] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const registered = new URLSearchParams(window.location.search).get('registered') === '1';
@@ -108,9 +107,7 @@ export function LoginPage() {
               <span>{t('Password')}</span>
               <PasswordField
                 name="password"
-                label="password"
-                shown={passwordShown}
-                onToggle={() => setPasswordShown((shown) => !shown)}
+                label="Password"
                 autoComplete="current-password"
                 required
               />
@@ -368,9 +365,9 @@ export function RegistrationPage() {
           </label>
           <label className="account-password-field">
             <span>{t('Password')}</span>
-            <input
+            <PasswordField
               name="password"
-              type="password"
+              label="Password"
               autoComplete="new-password"
               minLength={12}
               required
