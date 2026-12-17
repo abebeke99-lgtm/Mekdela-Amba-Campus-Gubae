@@ -1,3 +1,4 @@
+
 services:
   - type: web
     name: mekdela-student-registration-api
@@ -8,14 +9,19 @@ services:
     startCommand: npm start
     healthCheckPath: /api/health
     autoDeploy: true
+
     envVars:
       - key: NODE_ENV
         value: production
+
       - key: DB_DIALECT
         value: postgres
+
       - key: CORS_ORIGINS
-        value: https://infobekele.netlify.app
+        value: https://mekdela-amba.vercel.app
+
       - key: DATABASE_URL
         sync: false
+
       - key: SESSION_SECRET
         generateValue: true
