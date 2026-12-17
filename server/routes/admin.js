@@ -12,6 +12,7 @@ import {
   adminUserStatusSchema,
   adminUsernameUpdateSchema,
   adminUsernameChangeSchema,
+  contactMessageListQuerySchema,
   studentCreateSchema,
   studentListQuerySchema,
   studentUpdateSchema,
@@ -166,6 +167,24 @@ router.get('/admin/dashboard/analytics', requireAdmin, async (_request, response
       registrationTrends: registrationTrends.rows,
     },
   });
+});
+
+router.get('/admin/contact-messages', requireAdmin, async (request, response) => {
+  const query = validate(contactMessageListQuerySchema, request.query);
+  const database = routeDatabase();
+  const offset = (query.page - 1) * query.pageSize;
+  const [count, messages] = await Promise.all([
+    database.query('SELECT count(*)::int AS total FROM contact_messages'),
+    database.query(
+      `SELECT id, full_name AS "fullName", email, message,
+              submitted_at AS "submittedAt"
+       FROM contact_messages
+       ORDER BY submitted_at DESC, id DESC
+       LIMIT $1 OFFSET $2`,
+      [query.pageSize, offset],
+    ),
+  ]);
+  response.json({ items: messages.rows, total: count.rows[0].total });
 });
 
 router.get('/admin/users/summary', requireAdmin, async (_request, response) => {

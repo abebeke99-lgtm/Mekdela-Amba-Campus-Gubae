@@ -16,7 +16,7 @@ if (process.env.NODE_ENV === 'production' && !process.env.CORS_ORIGINS) {
 }
 
 await pool.query('SELECT 1');
-const server = app.listen(port, () => {
+const server = app.listen(port, '0.0.0.0', () => {
   console.log(`Student Registration API listening on port ${port}.`);
 });
 

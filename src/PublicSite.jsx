@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -251,6 +251,7 @@ function ContactPage() {
   const [feedback, setFeedback] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
   const [sending, setSending] = useState(false);
+  const submissionInProgress = useRef(false);
 
   function fieldError(field) {
     const error = fieldErrors[field];
@@ -263,7 +264,7 @@ function ContactPage() {
 
   async function submitContact(event) {
     event.preventDefault();
-    if (sending) return;
+    if (submissionInProgress.current) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const fullName = String(data.get('fullName') || '');
@@ -288,6 +289,7 @@ function ContactPage() {
       return;
     }
 
+    submissionInProgress.current = true;
     setSending(true);
     setFeedback(null);
     setFieldErrors({});
@@ -304,6 +306,7 @@ function ContactPage() {
       setFieldErrors(error.details?.fieldErrors || {});
       setFeedback({ type: 'error', text: error.message });
     } finally {
+      submissionInProgress.current = false;
       setSending(false);
     }
   }

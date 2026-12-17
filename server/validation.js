@@ -153,6 +153,10 @@ export const contactMessageSchema = z.object({
     .max(4000, 'Message must be 4000 characters or fewer.'),
   website: z.string().trim().max(200).optional(),
 }).strict();
+export const contactMessageListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+}).strict();
 export const referenceNameSchema = z.object({ name }).strict();
 export const departmentCreateSchema = z.object({
   name,

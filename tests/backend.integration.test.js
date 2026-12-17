@@ -11,8 +11,22 @@ const integrationConfigured = Boolean(
   && process.env.TEST_ADMIN_PASSWORD
   && process.env.TEST_SESSION_SECRET,
 );
+const applicationDatabaseUrl = process.env.DATABASE_URL;
+
+function databaseTarget(value) {
+  if (!value) return '';
+  const url = new URL(value);
+  return `${url.hostname.toLowerCase()}:${url.port || '5432'}${url.pathname}`;
+}
 
 if (integrationConfigured) {
+  if (
+    applicationDatabaseUrl
+    && databaseTarget(applicationDatabaseUrl) === databaseTarget(process.env.TEST_DATABASE_URL)
+  ) {
+    throw new Error('Integration tests require a test database distinct from DATABASE_URL.');
+  }
+  process.env.NODE_ENV = 'test';
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   process.env.SESSION_SECRET = process.env.TEST_SESSION_SECRET;
   for (const name of ['SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM']) {
@@ -64,7 +78,99 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
   assert.ok(migrationResult.rows.some((row) => row.version === '006_student_usernames.sql'));
   assert.ok(migrationResult.rows.some((row) => row.version === '007_remove_contact_subject.sql'));
   assert.ok(migrationResult.rows.some((row) => row.version === '008_student_age_year_level.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '009_system_settings.sql'));
   assert.ok(migrationResult.rows.some((row) => row.version === '010_contact_legacy_subject_nullable.sql'));
+
+  const expectedColumns = {
+    admins: ['id', 'username', 'password_hash', 'created_at', 'updated_at', 'is_active', 'first_name', 'last_name'],
+    students: ['id', 'first_name', 'last_name', 'phone_number', 'email', 'department_id', 'region_id', 'zone_id', 'woreda_id', 'password_hash', 'registration_status', 'created_at', 'updated_at', 'is_active', 'username', 'age', 'year_level'],
+    departments: ['id', 'name', 'created_at', 'updated_at', 'is_active'],
+    regions: ['id', 'name', 'created_at', 'updated_at'],
+    zones: ['id', 'region_id', 'name', 'created_at', 'updated_at'],
+    woredas: ['id', 'zone_id', 'name', 'created_at', 'updated_at'],
+    contact_messages: ['id', 'full_name', 'email', 'legacy_subject', 'message', 'submitted_at'],
+    app_sessions: ['token_hash', 'admin_id', 'student_id', 'created_at', 'expires_at', 'last_seen_at'],
+    audit_logs: ['id', 'actor_admin_id', 'actor_student_id', 'action', 'entity_type', 'entity_id', 'metadata', 'created_at'],
+    system_settings: ['id', 'is_open', 'closed_message', 'updated_at', 'updated_by'],
+    schema_migrations: ['version', 'applied_at'],
+  };
+  const columns = await database.query(
+    `SELECT table_name, column_name
+     FROM information_schema.columns
+     WHERE table_schema = current_schema()
+       AND table_name = ANY($1::text[])`,
+    [Object.keys(expectedColumns)],
+  );
+  const existingColumns = new Map();
+  for (const { table_name: tableName, column_name: columnName } of columns.rows) {
+    if (!existingColumns.has(tableName)) existingColumns.set(tableName, new Set());
+    existingColumns.get(tableName).add(columnName);
+  }
+  for (const [tableName, tableColumns] of Object.entries(expectedColumns)) {
+    assert.ok(existingColumns.has(tableName), `missing database table ${tableName}`);
+    for (const columnName of tableColumns) {
+      assert.ok(existingColumns.get(tableName).has(columnName), `missing ${tableName}.${columnName}`);
+    }
+  }
+
+  const requiredIndexes = [
+    'departments_name_ci_uq',
+    'regions_name_ci_uq',
+    'zones_region_name_ci_uq',
+    'zones_region_id_idx',
+    'woredas_zone_name_ci_uq',
+    'woredas_zone_id_idx',
+    'admins_username_ci_uq',
+    'students_phone_number_uq',
+    'students_email_ci_uq',
+    'students_first_name_ci_idx',
+    'students_username_ci_uq',
+    'students_department_id_idx',
+    'students_region_zone_woreda_idx',
+    'students_registration_status_idx',
+    'students_year_level_idx',
+    'app_sessions_admin_id_idx',
+    'app_sessions_student_id_idx',
+    'app_sessions_expires_at_idx',
+    'audit_logs_created_at_idx',
+    'audit_logs_entity_idx',
+    'audit_logs_actor_admin_idx',
+    'audit_logs_actor_student_idx',
+    'contact_messages_submitted_at_idx',
+  ];
+  const indexes = await database.query(
+    `SELECT indexname
+     FROM pg_indexes
+     WHERE schemaname = current_schema()
+       AND indexname = ANY($1::text[])`,
+    [requiredIndexes],
+  );
+  assert.deepEqual(indexes.rows.map((row) => row.indexname).sort(), [...requiredIndexes].sort());
+
+  const requiredConstraints = [
+    'students_phone_format_ck',
+    'students_year_level_department_ck',
+    'zones_region_id_fkey',
+    'woredas_zone_id_fkey',
+    'students_department_id_fkey',
+    'students_region_id_fkey',
+    'students_zone_region_fk',
+    'students_woreda_zone_fk',
+    'app_sessions_admin_id_fkey',
+    'app_sessions_student_id_fkey',
+    'app_sessions_one_owner_ck',
+    'audit_logs_actor_admin_id_fkey',
+    'audit_logs_actor_student_id_fkey',
+    'system_settings_updated_by_fkey',
+  ];
+  const constraints = await database.query(
+    `SELECT conname
+     FROM pg_constraint
+     WHERE connamespace = current_schema()::regnamespace
+       AND conname = ANY($1::text[])`,
+    [requiredConstraints],
+  );
+  assert.deepEqual(constraints.rows.map((row) => row.conname).sort(), [...requiredConstraints].sort());
 
   const publicDepartments = await request(app).get('/api/departments').expect(200);
   const departmentNames = publicDepartments.body.items.map((department) => department.name);
@@ -144,6 +250,15 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(storedContactMessage.rowCount, 1);
     assert.equal(storedContactMessage.rows[0].fullName, `Contact ${firstName}`);
     assert.equal(storedContactMessage.rows[0].message, 'This temporary test message must be removed after the test.');
+    await request(app).get('/api/admin/contact-messages').expect(401);
+    const adminContactMessages = await admin.get('/api/admin/contact-messages?search=ignored').expect(400);
+    assert.ok(adminContactMessages.body.message);
+    const savedContactMessages = await admin.get('/api/admin/contact-messages').expect(200);
+    assert.ok(savedContactMessages.body.items.some((item) => item.id === contactMessageId));
+    const savedContactMessage = savedContactMessages.body.items.find((item) => item.id === contactMessageId);
+    assert.equal(savedContactMessage.fullName, `Contact ${firstName}`);
+    assert.equal(savedContactMessage.email, `${prefix}@example.test`);
+    assert.equal(savedContactMessage.message, 'This temporary test message must be removed after the test.');
 
     await request(app).get('/api/admin/students').expect(401);
     await request(app).get('/api/student/information').expect(401);
@@ -161,8 +276,6 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     }).expect(401);
     await request(app).get('/api/admin/departments').expect(401);
     await admin.get('/api/student/information').expect(403);
-    await request(app).get('/api/admin/contact-messages').expect(404);
-    await admin.get('/api/admin/contact-messages').expect(404);
     await request(app)
       .post('/api/contact/messages')
       .send({ fullName: 'Test Sender', email: 'invalid', message: 'Hello' })
@@ -793,7 +906,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.ok(studentDepartments.body.items.some((department) => department.id === departmentId));
     assert.equal(studentDepartments.body.items.some((department) => department.id === inactiveDepartmentId), false);
     await student.get('/api/admin/students').expect(403);
-    await student.get('/api/admin/contact-messages').expect(404);
+    await student.get('/api/admin/contact-messages').expect(403);
 
     const updatedFirstName = `${firstName}Edited`;
     const updatedPhone = `+1777${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`;
@@ -809,6 +922,21 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     await student.put('/api/student/profile')
       .send({ ...profileChanges, phoneNumber: secondPhone })
       .expect(409);
+    const rolledBackRegion = await database.query(
+      'SELECT count(*)::int AS total FROM regions WHERE lower(name) = lower($1)',
+      [profileChanges.regionName],
+    );
+    const rolledBackZone = await database.query(
+      'SELECT count(*)::int AS total FROM zones WHERE lower(name) = lower($1)',
+      [profileChanges.zoneName],
+    );
+    const rolledBackWoreda = await database.query(
+      'SELECT count(*)::int AS total FROM woredas WHERE lower(name) = lower($1)',
+      [profileChanges.woredaName],
+    );
+    assert.equal(rolledBackRegion.rows[0].total, 0);
+    assert.equal(rolledBackZone.rows[0].total, 0);
+    assert.equal(rolledBackWoreda.rows[0].total, 0);
     await student.put('/api/student/profile')
       .send({ ...profileChanges, studentId: duplicateNameStudentId })
       .expect(400);

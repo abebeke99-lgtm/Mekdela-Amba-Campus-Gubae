@@ -162,7 +162,7 @@ All major API endpoints were tested and verified:
 
 ### 3.1 DATABASE_URL Configuration
 - **Result: PASS**
-- `DATABASE_URL` from `.env`: `postgresql://student_registration_owner:npg_kqD4gYA5tOsX@ep-round-wildflower-be8g5th1-pooler.c-9.us-east-2.aws.neon.tech/student_registration?sslmode=require&channel_binding=require`
+- `DATABASE_URL` from `.env`: `[REDACTED PostgreSQL connection URL]`
 - Connection uses Neon PostgreSQL with pooled endpoint
 - SSL configuration properly set (`sslmode=require`)
 - `DB_DIALECT=postgres` verified

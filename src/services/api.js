@@ -1,8 +1,13 @@
 import { translateText } from '../i18n/TranslationProvider.jsx';
 
+function apiBaseUrl(value) {
+  const base = (value || '').replace(/\/+$/, '');
+  return base.endsWith('/api') ? base.slice(0, -4) : base;
+}
+
 const API_BASE_URL = import.meta.env.DEV
   ? ''
-  : (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+  : apiBaseUrl(import.meta.env.VITE_API_URL);
 
 export class ApiError extends Error {
   constructor(message, status, details) {
@@ -257,6 +262,18 @@ export const api = {
 
   async dashboardAnalytics(signal) {
     return request('/api/admin/dashboard/analytics', { signal });
+  },
+
+  async adminContactMessages({ page = 1, pageSize = 25, signal } = {}) {
+    const query = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+    });
+    const payload = await request(`/api/admin/contact-messages?${query}`, { signal });
+    return {
+      items: getCollection(payload, 'items'),
+      total: Number(payload?.total ?? payload?.data?.total ?? 0),
+    };
   },
 
   async adminUserSummary(signal) {

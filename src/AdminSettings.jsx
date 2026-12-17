@@ -23,8 +23,7 @@ function PasswordField({ label, name, value, visible, onChange, onToggle, autoCo
         name={name}
         autoComplete={autoComplete}
         value={value}
-        minLength={name === 'currentPassword' ? undefined : 12}
-        maxLength={name === 'currentPassword' ? undefined : 72}
+        minLength={autoComplete === 'current-password' ? undefined : 12}
         onChange={(event) => onChange(event.target.value)}
         required
       />

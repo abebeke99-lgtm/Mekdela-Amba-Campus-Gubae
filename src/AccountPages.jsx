@@ -373,7 +373,6 @@ export function RegistrationPage() {
               type="password"
               autoComplete="new-password"
               minLength={12}
-              maxLength={72}
               required
               aria-invalid={Boolean(fieldErrors.password)}
               onChange={(event) => {

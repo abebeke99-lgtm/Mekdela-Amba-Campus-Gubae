@@ -75,6 +75,12 @@
 .admin-recent-details strong { overflow: hidden; color: #334155; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .admin-recent-details small { overflow: hidden; color: #64748b; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .admin-recent-list time { flex: 0 0 auto; color: #64748b; font-size: 9px; }
+.admin-contact-messages { margin-bottom: 14px; }
+.admin-contact-messages-list li { align-items: flex-start; padding: 12px 0; }
+.admin-contact-messages-list .admin-recent-details { gap: 5px; }
+.admin-contact-messages-list .admin-recent-details a { overflow: hidden; color: var(--blue); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.admin-contact-messages-list .admin-contact-body { color: #475569; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.admin-contact-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 14px; padding: 10px 12px; border: 1px solid #fee4e2; border-radius: 8px; color: #b42318; background: #fef3f2; font-size: 11px; }
 .admin-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid; border-radius: 9px; font-size: 12px; }
 .admin-notice button { display: grid; place-items: center; padding: 2px; border: 0; color: inherit; background: transparent; }
 .admin-notice.error { border-color: #fee4e2; color: #b42318; background: #fef3f2; }
@@ -454,6 +460,7 @@
 html[data-theme='dark'] .admin-shell,
 html[data-theme='dark'] .admin-checking { --line: #33465e; color: #e6edf6; background: #0c1522; }
 html[data-theme='dark'] .admin-shell :is(.admin-topbar, .admin-menu-toggle, .admin-stat-card, .admin-analytics-panel, .admin-registration-card, .admin-table-section, .admin-registration-card > header, .admin-department-management, .admin-department-stat, .admin-department-search, .admin-department-filter select, .admin-department-footer button, .admin-table-heading, .admin-toolbar, .admin-date, .admin-table-footer button, .admin-system-footer, .admin-account-panel, .admin-settings, .admin-modal, .admin-detail-grid, .admin-login-panel, .admin-registration-card-page) { border-color: #33465e; color: #e6edf6; background-color: #152235; }
+html[data-theme='dark'] .admin-shell .admin-contact-messages-list .admin-contact-body { color: #cbd5e1; }
 html[data-theme='dark'] .admin-shell :is(.admin-header-title > span, .admin-user-menu small, .admin-field-control label, .admin-table-footer, .admin-system-footer, .admin-department-toolbar label, .admin-department-footer, .admin-date) { color: #a7b5c8; }
 html[data-theme='dark'] .admin-shell :is(.admin-header-title > h1, .admin-user-menu, .admin-table-heading, .admin-registration-card > header, .admin-settings-section > header h2, .admin-detail-grid > div > span, .admin-detail-grid > div > strong) { color: #e6edf6; }
 html[data-theme='dark'] .admin-shell .admin-top-avatar { border-color: #405670; color: #c1d9fa; background: #203650; }

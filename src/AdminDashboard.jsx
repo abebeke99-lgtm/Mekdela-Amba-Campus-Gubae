@@ -14,6 +14,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   Pencil,
   Search,
@@ -29,6 +30,7 @@ import {
 import { api } from './services/api.js';
 import { downloadStudentReport, downloadStudentsDocx } from './utils/downloads.js';
 import AdminUserManagement from './AdminUserManagement.jsx';
+import AdminContactMessages from './AdminContactMessages.jsx';
 import AdminSettings from './AdminSettings.jsx';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import { notifyDepartmentsUpdated } from './services/departmentEvents.js';
@@ -42,6 +44,7 @@ const DEPARTMENT_REQUIRED_YEAR_LEVELS = YEAR_LEVELS.slice(2);
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: LayoutDashboard },
   { label: 'Department Management', icon: Building2 },
+  { label: 'Contact Messages', icon: Mail },
   { label: 'User Management', icon: Users },
   { label: 'Student Information', icon: GraduationCap },
   { label: 'Settings', icon: Settings },
@@ -619,6 +622,11 @@ export default function AdminDashboard() {
           onDataChanged={() => setRefreshKey((key) => key + 1)}
         />}
 
+        {activePage === 'Contact Messages' && <div className="admin-page-content">
+          <AdminContactMessages />
+          <footer className="admin-system-footer"><span className={`connection-dot ${connection}`} /><span>{t('System Status')}: {t(connection === 'connected' ? 'API connected' : connection === 'issue' ? 'Connection issue' : 'Checking...')}</span><span className="admin-session-status"><ShieldCheck size={17} />{t('Administrator session secured')}</span></footer>
+        </div>}
+
         {activePage === 'Settings' && <AdminSettings
           onUserUpdated={(updatedUser) => setSession((current) => ({
             ...current,
@@ -1101,7 +1109,7 @@ function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, o
       <label>{t('Region')}<input value={values.regionName} onChange={(event) => update('regionName', event.target.value)} onInvalid={showRequiredLocationError('regionName', 'Region')} maxLength="100" required aria-invalid={Boolean(fieldErrors.regionName)} />{fieldErrors.regionName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.regionName)}</small>}</label>
       <label>{t('Zone')}<input value={values.zoneName} onChange={(event) => update('zoneName', event.target.value)} onInvalid={showRequiredLocationError('zoneName', 'Zone')} maxLength="100" required aria-invalid={Boolean(fieldErrors.zoneName)} />{fieldErrors.zoneName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.zoneName)}</small>}</label>
       <label>{t('Woreda')}<input value={values.woredaName} onChange={(event) => update('woredaName', event.target.value)} onInvalid={showRequiredLocationError('woredaName', 'Woreda')} maxLength="100" required aria-invalid={Boolean(fieldErrors.woredaName)} />{fieldErrors.woredaName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.woredaName)}</small>}</label>
-      {type === 'create' && <label>{t('Password')}<input type="password" autoComplete="new-password" value={values.password} onChange={(event) => update('password', event.target.value)} minLength="12" maxLength="72" required />{fieldErrors.password && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.password)}</small>}</label>}
+      {type === 'create' && <label>{t('Password')}<input type="password" autoComplete="new-password" value={values.password} onChange={(event) => update('password', event.target.value)} minLength="12" required />{fieldErrors.password && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.password)}</small>}</label>}
       {type !== 'create' && <label>{t('Registration Status')}<select value={values.registrationStatus} onChange={(event) => update('registrationStatus', event.target.value)}><option value="Active">{t('Active')}</option><option value="Registered">{t('Registered')}</option><option value="Pending">{t('Pending')}</option><option value="Not Registered">{t('Not Registered')}</option></select>{fieldErrors.registrationStatus && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.registrationStatus)}</small>}</label>}
       {formError && <p className="admin-form-error" role="alert">{t(formError)}</p>}
       <div className="admin-modal-actions"><button type="button" className="admin-secondary" onClick={onClose} disabled={saving}>{t('Cancel')}</button><button type="submit" className="admin-primary" disabled={saving}><Check size={16} />{saving ? t('Saving...') : type === 'create' ? t('Create Student') : t('Save Changes')}</button></div>
