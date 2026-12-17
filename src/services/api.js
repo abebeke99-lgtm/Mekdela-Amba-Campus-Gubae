@@ -1,14 +1,5 @@
 import { translateText } from '../i18n/TranslationProvider.jsx';
 
-function apiBaseUrl(value) {
-  const base = (value || '').replace(/\/+$/, '');
-  return base.endsWith('/api') ? base.slice(0, -4) : base;
-}
-
-const API_BASE_URL = import.meta.env.DEV
-  ? ''
-  : apiBaseUrl(import.meta.env.VITE_API_URL);
-
 export class ApiError extends Error {
   constructor(message, status, details) {
     super(translateText(message));
@@ -30,7 +21,7 @@ async function request(path, options = {}) {
   let response;
   const method = (options.method || 'GET').toUpperCase();
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(path, {
       ...options,
       credentials: 'include',
       headers: {
@@ -41,7 +32,7 @@ async function request(path, options = {}) {
     });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new ApiError('Cannot reach the server. Check the API URL and your connection.', 0);
+    throw new ApiError('Cannot reach the server. Check the API proxy and your connection.', 0);
   }
 
   if (response.status === 204 || response.status === 205) return null;
@@ -56,7 +47,7 @@ async function request(path, options = {}) {
       throw new ApiError('The student authentication service is unavailable. Please contact support.', 404);
     }
     if (!isJson && response.status === 404) {
-      console.error(`[api] Non-JSON 404 for ${method} ${path}; verify the backend route and Vite API proxy target.`);
+      console.error(`[api] Non-JSON 404 for ${method} ${path}; verify the backend route and API proxy target.`);
       throw new ApiError('The requested authentication service is unavailable. Please try again later.', 404);
     }
     if (!isJson && response.status >= 500) {
@@ -78,7 +69,7 @@ async function request(path, options = {}) {
     );
   }
   if (!isJson || payload === null) {
-    throw new ApiError('The server returned an invalid API response. Check the API URL and response format.', response.status);
+    throw new ApiError('The server returned an invalid API response. Check the API proxy and response format.', response.status);
   }
   return payload;
 }

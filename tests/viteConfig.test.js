@@ -1,26 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveApiBaseUrl } from '../vite.config.js';
+import viteConfig from '../vite.config.js';
 
-test('production API URL accepts an HTTPS origin or its /api base path', () => {
-  assert.equal(resolveApiBaseUrl('https://api.example.test', true), 'https://api.example.test');
-  assert.equal(resolveApiBaseUrl('https://api.example.test/api/', true), 'https://api.example.test');
-});
-
-test('production API URL is required and cannot point to a local or unsupported URL', () => {
-  assert.throws(() => resolveApiBaseUrl('', true), /VITE_API_URL must be configured/);
-  for (const value of [
-    'http://api.example.test',
-    'http://localhost:5000',
-    'https://localhost:5000',
-    'https://api.example.test/v1',
-    'https://api.example.test/api?debug=true',
-  ]) {
-    assert.throws(() => resolveApiBaseUrl(value, true), /VITE_API_URL/);
+test('production builds do not require VITE_API_URL', () => {
+  const previous = process.env.VITE_API_URL;
+  delete process.env.VITE_API_URL;
+  try {
+    assert.doesNotThrow(() => viteConfig({ command: 'build', mode: 'production' }));
+  } finally {
+    if (previous === undefined) delete process.env.VITE_API_URL;
+    else process.env.VITE_API_URL = previous;
   }
 });
 
-test('development builds may rely on the Vite API proxy without VITE_API_URL', () => {
-  assert.equal(resolveApiBaseUrl('', false), '');
-  assert.equal(resolveApiBaseUrl('http://127.0.0.1:5000/api', false), 'http://127.0.0.1:5000');
+test('the development API proxy uses VITE_API_BASE_URL', () => {
+  const previous = process.env.VITE_API_BASE_URL;
+  process.env.VITE_API_BASE_URL = 'http://127.0.0.1:5001/';
+  try {
+    const config = viteConfig({ command: 'serve', mode: 'development' });
+    assert.equal(config.server.proxy['/api'].target, 'http://127.0.0.1:5001');
+  } finally {
+    if (previous === undefined) delete process.env.VITE_API_BASE_URL;
+    else process.env.VITE_API_BASE_URL = previous;
+  }
 });
