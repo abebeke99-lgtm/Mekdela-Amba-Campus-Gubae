@@ -13,9 +13,11 @@ import {
   studentAccountUpdateSchema,
   studentCreateSchema,
   studentLoginSchema,
+  studentListQuerySchema,
   studentProfileUpdateSchema,
   studentPasswordUpdateSchema,
   studentUpdateSchema,
+  adminUserListQuerySchema,
   unifiedLoginSchema,
   validate,
 } from '../server/validation.js';
@@ -25,6 +27,7 @@ const validStudent = {
   firstName: 'Aster',
   lastName: 'Bekele',
   phoneNumber: '+251 91-234-5678',
+  gender: 'M',
   departmentId: '4aee8dd5-11fa-4e16-a4dd-e682cfa79c40',
   regionId: '4b2d42cc-795e-4e5e-86a6-5891c17874e5',
   zoneId: '4ed99b20-1908-42be-aa35-7e27f5d49036',
@@ -33,7 +36,6 @@ const validStudent = {
 };
 const validAdminStudent = {
   ...validStudent,
-  age: 21,
   yearLevel: '1st Year',
 };
 
@@ -129,12 +131,14 @@ test('contact messages without a subject require valid bounded fields and normal
   assert.deepEqual(
     contactMessageSchema.parse({
       fullName: '  Test Sender  ',
+      mobilePhone: '0912345678',
       email: '  sender@example.test ',
       message: '  Please respond.  ',
       website: '',
     }),
     {
       fullName: 'Test Sender',
+      mobilePhone: '0912345678',
       email: 'sender@example.test',
       message: 'Please respond.',
       website: '',
@@ -142,16 +146,31 @@ test('contact messages without a subject require valid bounded fields and normal
   );
   assert.equal(contactMessageSchema.safeParse({
     fullName: 'Sender',
+    mobilePhone: '0912345678',
     email: 'not-an-email',
     message: 'Hello',
   }).success, false);
   assert.equal(contactMessageSchema.safeParse({
+    fullName: 'Sender2',
+    mobilePhone: '0912345678',
+    email: 'sender@example.test',
+    message: 'Hello',
+  }).success, false);
+  assert.equal(contactMessageSchema.safeParse({
     fullName: 'Sender',
+    mobilePhone: '091234567',
+    email: 'sender@example.test',
+    message: 'Hello',
+  }).success, false);
+  assert.equal(contactMessageSchema.safeParse({
+    fullName: 'Sender',
+    mobilePhone: '0912345678',
     email: 'sender@example.test',
     message: 'x'.repeat(4001),
   }).success, false);
   assert.equal(contactMessageSchema.safeParse({
     fullName: 'Sender',
+    mobilePhone: '0912345678',
     email: 'sender@example.test',
     subject: 'Question',
     message: 'Hello',
@@ -170,12 +189,11 @@ test('registration rejects malformed IDs and passwords outside the strong passwo
   );
 });
 
-test('admin student creation validates age, year level, and the conditional department requirement', () => {
+test('admin student creation requires a standard gender code', () => {
   assert.deepEqual(validate(studentCreateSchema, validAdminStudent), validAdminStudent);
-  for (const invalidAge of [14, 81, 18.5]) {
-    assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, age: invalidAge }).success, false);
+  for (const invalidGender of ['Male', 'female', 'X', undefined]) {
+    assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, gender: invalidGender }).success, false);
   }
-  assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, age: undefined }).success, false);
   assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, yearLevel: 'Graduate' }).success, false);
   assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, yearLevel: undefined }).success, false);
   assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, departmentId: null }).success, false);
@@ -188,13 +206,13 @@ test('admin student creation validates age, year level, and the conditional depa
 });
 
 test('public registration accepts text location names but rejects IDs and role overrides', () => {
-  const { departmentId, password, phoneNumber, firstName, lastName } = validStudent;
+  const { departmentId, password, firstName, lastName } = validStudent;
   const registration = {
     firstName,
     lastName,
-    phoneNumber,
+    phoneNumber: '0912345678',
     departmentId,
-    age: 21,
+    gender: 'F',
     yearLevel: '1st Year',
     regionName: '  Region One ',
     zoneName: '  Zone One ',
@@ -203,7 +221,6 @@ test('public registration accepts text location names but rejects IDs and role o
   };
   assert.deepEqual(validate(publicStudentRegistrationSchema, registration), {
     ...registration,
-    age: 21,
     yearLevel: '1st Year',
     regionName: 'Region One',
     zoneName: 'Zone One',
@@ -215,8 +232,25 @@ test('public registration accepts text location names but rejects IDs and role o
     ...registration,
     regionName: 'R'.repeat(101),
   }).success, false);
-  for (const invalidAge of [14, 81, 18.5, undefined]) {
-    assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, age: invalidAge }).success, false);
+  assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, age: 21 }).success, false);
+  assert.equal(publicStudentRegistrationSchema.safeParse({
+    ...registration,
+    firstName: 'Aster2',
+  }).success, false);
+  assert.equal(publicStudentRegistrationSchema.safeParse({
+    ...registration,
+    firstName: 'አስቴር',
+  }).success, true);
+  assert.equal(publicStudentRegistrationSchema.safeParse({
+    ...registration,
+    phoneNumber: '091234567',
+  }).success, false);
+  assert.equal(publicStudentRegistrationSchema.safeParse({
+    ...registration,
+    phoneNumber: '0812345678',
+  }).success, false);
+  for (const invalidGender of ['Male', 'female', 'X', undefined]) {
+    assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, gender: invalidGender }).success, false);
   }
   assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, yearLevel: 'Graduate' }).success, false);
   assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, yearLevel: undefined }).success, false);
@@ -264,6 +298,8 @@ test('administrator student updates accept trimmed free-text locations while pre
     ...locationUpdate,
     zoneName: ' '.repeat(2),
   }).success, false);
+  assert.equal(studentUpdateSchema.safeParse({ ...locationUpdate, age: 21 }).success, false);
+  assert.equal(studentUpdateSchema.safeParse({ ...locationUpdate, gender: 'Female' }).success, false);
   assert.equal(studentUpdateSchema.safeParse({
     ...locationUpdate,
     woredaName: 'W'.repeat(101),
@@ -277,6 +313,7 @@ test('administrator student updates accept trimmed free-text locations while pre
 test('student profile updates require editable fields and reject names and record IDs', () => {
   const profile = {
     phoneNumber: validStudent.phoneNumber,
+    gender: 'F',
     departmentId: validStudent.departmentId,
     regionName: 'Amhara',
     zoneName: 'North Shoa',
@@ -293,6 +330,17 @@ test('student profile updates require editable fields and reject names and recor
   assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, studentId: 'another-student' }).success, false);
   assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, firstName: 'Changed Name' }).success, false);
   assert.equal(studentProfileUpdateSchema.safeParse(missingRegionName).success, false);
+  assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, gender: 'Female' }).success, false);
+  assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, age: 21 }).success, false);
+});
+
+test('student and user lists accept only standard gender filters and reject age fields', () => {
+  assert.equal(studentListQuerySchema.safeParse({ gender: 'M', sortBy: 'gender' }).success, true);
+  assert.equal(studentListQuerySchema.safeParse({ gender: 'Female' }).success, false);
+  assert.equal(studentListQuerySchema.safeParse({ age: 21 }).success, false);
+  assert.equal(adminUserListQuerySchema.safeParse({ gender: 'F', sortBy: 'gender' }).success, true);
+  assert.equal(adminUserListQuerySchema.safeParse({ gender: 'female' }).success, false);
+  assert.equal(adminUserListQuerySchema.safeParse({ age: 21 }).success, false);
 });
 
 test('phone numbers are stored as unique comparable digits with an optional leading plus', () => {

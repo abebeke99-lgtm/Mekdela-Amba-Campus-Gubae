@@ -49,12 +49,12 @@ router.put('/student/profile', requireStudent, async (request, response) => {
     const { regionId, zoneId, woredaId } = await resolveLocationNames(client, input);
     const result = await client.query(
       `UPDATE students
-       SET phone_number = $1, department_id = $2,
-           region_id = $3, zone_id = $4, woreda_id = $5,
-           updated_at = now()
-       WHERE id = $6 RETURNING id`,
+       SET phone_number = $1, gender = $2, department_id = $3,
+           region_id = $4, zone_id = $5, woreda_id = $6, updated_at = now()
+       WHERE id = $7 RETURNING id`,
       [
         normalizePhone(input.phoneNumber),
+        input.gender,
         input.departmentId,
         regionId,
         zoneId,

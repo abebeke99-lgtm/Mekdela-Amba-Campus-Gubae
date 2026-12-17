@@ -8,6 +8,7 @@ import { createContactRouter } from '../server/routes/contact.js';
 
 const validMessage = {
   fullName: 'Test Sender',
+  mobilePhone: '0912345678',
   email: 'sender@example.test',
   message: 'Please contact me about the registration system.',
   website: '',
@@ -51,11 +52,13 @@ test('valid contact submissions are saved and emailed with the sender as Reply-T
   assert.match(database.calls[0].sql, /INSERT INTO contact_messages/);
   assert.deepEqual(database.calls[0].values, [
     validMessage.fullName,
+    validMessage.mobilePhone,
     validMessage.email,
     validMessage.message,
   ]);
   assert.deepEqual(delivered, [{
     fullName: validMessage.fullName,
+    mobilePhone: validMessage.mobilePhone,
     email: validMessage.email,
     message: validMessage.message,
     website: '',
@@ -96,9 +99,29 @@ test('empty fields return field errors without saving or emailing', async () => 
     .send({ fullName: ' ', email: '', message: '  ' })
     .expect(400);
 
-  assert.equal(response.body.details.fieldErrors.fullName[0], 'Enter your full name.');
+  assert.equal(response.body.details.fieldErrors.fullName[0], 'Enter your name using letters only.');
+  assert.equal(response.body.details.fieldErrors.mobilePhone[0], 'Enter 10 digits starting with 09 or 07.');
   assert.equal(response.body.details.fieldErrors.email[0], 'Enter your email address.');
   assert.equal(response.body.details.fieldErrors.message[0], 'Enter a message.');
+  assert.equal(database.calls.length, 0);
+  assert.equal(emailAttempts, 0);
+});
+
+test('invalid names and mobile phones are rejected before saving or emailing', async () => {
+  const database = createDatabase();
+  let emailAttempts = 0;
+  const app = createTestApp({
+    getDatabase: () => database,
+    sendEmail: async () => { emailAttempts += 1; },
+  });
+
+  const response = await request(app)
+    .post('/api/contact/messages')
+    .send({ ...validMessage, fullName: 'Sender2', mobilePhone: '0812345678' })
+    .expect(400);
+
+  assert.equal(response.body.details.fieldErrors.fullName[0], 'Enter your name using letters only.');
+  assert.equal(response.body.details.fieldErrors.mobilePhone[0], 'Enter 10 digits starting with 09 or 07.');
   assert.equal(database.calls.length, 0);
   assert.equal(emailAttempts, 0);
 });
@@ -167,6 +190,7 @@ test('SMTP delivery uses configured credentials, fixed recipient, and sender Rep
 
   await sendContactEmail({
     fullName: validMessage.fullName,
+    mobilePhone: validMessage.mobilePhone,
     email: validMessage.email,
     message: validMessage.message,
   });
@@ -179,4 +203,5 @@ test('SMTP delivery uses configured credentials, fixed recipient, and sender Rep
   assert.equal(sentMessage.to, 'bekelea906@gmail.com');
   assert.equal(sentMessage.replyTo, validMessage.email);
   assert.match(sentMessage.text, /Test Sender/);
+  assert.match(sentMessage.text, /Mobile phone: 0912345678/);
 });

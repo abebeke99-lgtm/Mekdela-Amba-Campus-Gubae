@@ -1,20 +1,37 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../services/api.js';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
 
 const SystemStatusContext = createContext(null);
+const SYSTEM_STATUS_RETRY_DELAY_MS = 30_000;
 
 export function SystemStatusProvider({ children }) {
   const [status, setStatus] = useState({ isOpen: true, closedMessage: '', loading: true, error: '' });
+  const retryAfterRef = useRef(0);
+  const inFlightRef = useRef(null);
   const refresh = useCallback(async (signal) => {
-    try {
-      const { status: nextStatus } = await api.systemStatus(signal);
-      setStatus({ ...nextStatus, loading: false, error: '' });
-    } catch (error) {
-      if (error?.name !== 'AbortError') {
-        setStatus((current) => ({ ...current, loading: false, error: error?.message || 'Unable to load system status.' }));
-      }
+    if (Date.now() < retryAfterRef.current) return;
+    if (inFlightRef.current && !inFlightRef.current.signal?.aborted) {
+      return inFlightRef.current.promise;
     }
+
+    const request = { signal, promise: null };
+    request.promise = (async () => {
+      try {
+        const { status: nextStatus } = await api.systemStatus(signal);
+        retryAfterRef.current = 0;
+        setStatus({ ...nextStatus, loading: false, error: '' });
+      } catch (error) {
+        if (error?.name !== 'AbortError') {
+          retryAfterRef.current = Date.now() + SYSTEM_STATUS_RETRY_DELAY_MS;
+          setStatus((current) => ({ ...current, loading: false, error: 'Server offline' }));
+        }
+      } finally {
+        if (inFlightRef.current === request) inFlightRef.current = null;
+      }
+    })();
+    inFlightRef.current = request;
+    return request.promise;
   }, []);
 
   useEffect(() => {
@@ -46,6 +63,6 @@ export function SystemStatusBanner() {
   const { t } = useTranslation();
   if (status.loading || (!status.error && status.isOpen)) return null;
   return <div className={`system-status-banner${status.error ? ' error' : ''}`} role="status">
-    {status.error ? t('System status is unavailable right now.') : (status.closedMessage || t('The system is currently closed.'))}
+    {status.error ? t('Server offline') : (status.closedMessage || t('The system is currently closed.'))}
   </div>;
 }

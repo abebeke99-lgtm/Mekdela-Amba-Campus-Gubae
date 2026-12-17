@@ -43,7 +43,7 @@ const userListCte = `WITH users AS (
          false AS "isProtected", s.department_id AS "departmentId", s.email,
          r.name AS region, z.name AS zone, w.name AS woreda,
          s.registration_status AS "registrationStatus",
-         s.age, s.year_level AS "yearLevel"
+         s.gender, s.year_level AS "yearLevel"
   FROM students s
   LEFT JOIN departments d ON d.id = s.department_id
   JOIN regions r ON r.id = s.region_id
@@ -57,7 +57,7 @@ const userListCte = `WITH users AS (
          a.id = (SELECT id FROM admins ORDER BY created_at, id LIMIT 1) AS "isProtected",
          NULL::uuid AS "departmentId", NULL::text AS email,
          NULL::text AS region, NULL::text AS zone, NULL::text AS woreda,
-         NULL::text AS "registrationStatus", NULL::integer AS age,
+         NULL::text AS "registrationStatus", NULL::text AS gender,
          NULL::text AS "yearLevel"
   FROM admins a
 )`;
@@ -68,6 +68,7 @@ const userSortColumns = {
   lastName: '"lastName"',
   username: 'username',
   phoneNumber: '"phoneNumber"',
+  gender: 'gender',
   department: 'department',
   role: 'role',
   status: '"isActive"',
@@ -78,6 +79,7 @@ const studentSortColumns = {
   firstName: 's.first_name',
   lastName: 's.last_name',
   phoneNumber: 's.phone_number',
+  gender: 's.gender',
   department: 'd.name',
   status: 's.registration_status',
 };
@@ -113,7 +115,7 @@ router.get('/admin/dashboard/statistics', requireAdmin, async (_request, respons
 
 router.get('/admin/dashboard/analytics', requireAdmin, async (_request, response) => {
   const database = routeDatabase();
-  const [departments, regions, recentRegistrations, registrationTrends] = await Promise.all([
+  const [departments, regions, recentRegistrations, registrationTrends, genderStatistics] = await Promise.all([
     database.query(
       `SELECT d.id, d.name, d.is_active AS "isActive",
               count(s.id)::int AS "studentCount"
@@ -131,6 +133,7 @@ router.get('/admin/dashboard/analytics', requireAdmin, async (_request, response
     ),
     database.query(
       `SELECT s.id, s.first_name AS "firstName", s.last_name AS "lastName",
+              s.gender,
               d.name AS "departmentName", s.registration_status AS "registrationStatus",
               s.created_at AS "registeredAt"
        FROM students s
@@ -158,6 +161,12 @@ router.get('/admin/dashboard/analytics', requireAdmin, async (_request, response
        LEFT JOIN registrations ON registrations.month = months.month
        ORDER BY months.month`,
     ),
+    database.query(
+      `SELECT gender, count(*)::int AS "studentCount"
+       FROM students
+       GROUP BY gender
+       ORDER BY gender NULLS LAST`,
+    ),
   ]);
   response.json({
     analytics: {
@@ -165,6 +174,7 @@ router.get('/admin/dashboard/analytics', requireAdmin, async (_request, response
       regionStatistics: regions.rows,
       recentRegistrations: recentRegistrations.rows,
       registrationTrends: registrationTrends.rows,
+      genderStatistics: genderStatistics.rows,
     },
   });
 });
@@ -176,7 +186,7 @@ router.get('/admin/contact-messages', requireAdmin, async (request, response) =>
   const [count, messages] = await Promise.all([
     database.query('SELECT count(*)::int AS total FROM contact_messages'),
     database.query(
-      `SELECT id, full_name AS "fullName", email, message,
+      `SELECT id, full_name AS "fullName", mobile_phone AS "mobilePhone", email, message,
               submitted_at AS "submittedAt"
        FROM contact_messages
        ORDER BY submitted_at DESC, id DESC
@@ -379,6 +389,10 @@ router.get('/admin/users', requireAdmin, async (request, response) => {
     values.push(query.departmentId);
     conditions.push(`"departmentId" = $${values.length}`);
   }
+  if (query.gender) {
+    values.push(query.gender);
+    conditions.push(`gender = $${values.length}`);
+  }
   if (query.search) {
     values.push(`%${query.search}%`);
     const position = values.length;
@@ -387,6 +401,7 @@ router.get('/admin/users', requireAdmin, async (request, response) => {
       OR coalesce("lastName", '') ILIKE $${position}
       OR coalesce(username, '') ILIKE $${position}
       OR coalesce("phoneNumber", '') ILIKE $${position}
+      OR CASE gender WHEN 'M' THEN 'Male' WHEN 'F' THEN 'Female' ELSE '' END ILIKE $${position}
     )`);
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -540,9 +555,18 @@ router.get('/admin/students', requireAdmin, async (request, response) => {
     values.push(query.yearLevel);
     conditions.push(`s.year_level = $${values.length}`);
   }
+  if (query.gender) {
+    values.push(query.gender);
+    conditions.push(`s.gender = $${values.length}`);
+  }
   if (query.search) {
     values.push(`%${query.search}%`);
-    conditions.push(`(s.first_name ILIKE $${values.length} OR s.last_name ILIKE $${values.length} OR s.phone_number ILIKE $${values.length})`);
+    conditions.push(`(
+      s.first_name ILIKE $${values.length}
+      OR s.last_name ILIKE $${values.length}
+      OR s.phone_number ILIKE $${values.length}
+      OR CASE s.gender WHEN 'M' THEN 'Male' WHEN 'F' THEN 'Female' ELSE '' END ILIKE $${values.length}
+    )`);
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const database = routeDatabase();
@@ -553,7 +577,7 @@ router.get('/admin/students', requireAdmin, async (request, response) => {
   const offset = (query.page - 1) * query.pageSize;
   const pageValues = [...values, query.pageSize, offset];
   const result = await database.query(
-    `SELECT s.id, s.first_name, s.last_name, s.phone_number, s.email, s.age, s.year_level,
+    `SELECT s.id, s.first_name, s.last_name, s.phone_number, s.email, s.gender, s.year_level,
             s.department_id, d.name AS department_name,
             s.region_id, r.name AS region_name,
             s.zone_id, z.name AS zone_name,
@@ -591,7 +615,7 @@ router.post('/admin/students', requireAdmin, async (request, response) => {
       : { regionId: input.regionId, zoneId: input.zoneId, woredaId: input.woredaId };
     const result = await client.query(
       `INSERT INTO students
-         (id, username, first_name, last_name, phone_number, age, year_level, department_id,
+         (id, username, first_name, last_name, phone_number, gender, year_level, department_id,
           region_id, zone_id, woreda_id, password_hash)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING id`,
@@ -601,7 +625,7 @@ router.post('/admin/students', requireAdmin, async (request, response) => {
         input.firstName,
         input.lastName,
         normalizePhone(input.phoneNumber),
-        input.age,
+        input.gender,
         input.yearLevel,
         input.departmentId,
         locations.regionId,
@@ -646,13 +670,14 @@ router.put('/admin/students/:id', requireAdmin, async (request, response) => {
     const result = await client.query(
       `UPDATE students
        SET first_name = $1, last_name = $2, phone_number = $3,
-           department_id = $4, region_id = $5, zone_id = $6, woreda_id = $7,
-           registration_status = $8, updated_at = now()
-       WHERE id = $9 RETURNING id`,
+           gender = $4, department_id = $5, region_id = $6,
+           zone_id = $7, woreda_id = $8, registration_status = $9, updated_at = now()
+       WHERE id = $10 RETURNING id`,
       [
         input.firstName,
         input.lastName,
         normalizePhone(input.phoneNumber),
+        input.gender,
         input.departmentId,
         locations.regionId,
         locations.zoneId,

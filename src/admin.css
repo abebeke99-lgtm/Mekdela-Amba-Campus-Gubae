@@ -167,7 +167,7 @@
 .admin-department-footer button:disabled { opacity: .5; cursor: not-allowed; }
 .admin-department-actions .danger { color: #b42318; }
 .admin-department-delete-note { display: block; max-width: 250px; margin-top: 6px; color: #92400e; font-size: 9px; line-height: 1.4; }
-.admin-primary, .admin-secondary, .admin-word-button, .admin-report-button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; border: 1px solid transparent; border-radius: 8px; font-size: 11px; font-weight: 700; white-space: nowrap; transition: background .15s, transform .15s; }
+.admin-primary, .admin-secondary, .admin-export-button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; border: 1px solid transparent; border-radius: 8px; font-size: 11px; font-weight: 700; white-space: nowrap; transition: background .15s, transform .15s; }
 .admin-primary { color: #fff; background: var(--accent); }
 .admin-primary:hover:not(:disabled) { background: #2563eb; transform: translateY(-1px); }
 .admin-secondary { border-color: var(--line); color: var(--navy); background: #fff; }
@@ -190,12 +190,14 @@
 .admin-year-level-filter > span { white-space: nowrap; }
 .admin-year-level-filter select { width: 100%; min-width: 0; height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; outline: 0; color: #1e293b; background: #fff; font: inherit; font-size: 11px; }
 .admin-year-level-filter select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(59 130 246 / 12%); }
-.admin-download-actions { display: flex; flex: 0 1 auto; gap: 6px; }
-.admin-word-button, .admin-report-button { min-height: 38px; padding: 0 11px; color: #fff; font-size: 10px; }
-.admin-word-button { background: var(--blue); }
-.admin-word-button:hover:not(:disabled) { background: var(--navy); }
-.admin-report-button { background: #15803d; }
-.admin-report-button:hover:not(:disabled) { background: #166534; }
+.admin-export-actions { display: flex; flex: 0 1 auto; gap: 6px; }
+.admin-export-button { min-height: 38px; padding: 0 11px; color: #fff; font-size: 10px; }
+.admin-export-word { background: var(--blue); }
+.admin-export-word:hover:not(:disabled) { background: var(--navy); }
+.admin-export-svg { background: #7c3aed; }
+.admin-export-svg:hover:not(:disabled) { background: #6d28d9; }
+.admin-export-excel { background: #15803d; }
+.admin-export-excel:hover:not(:disabled) { background: #166534; }
 .admin-date { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: #475569; background: #fff; font-size: 10px; white-space: nowrap; }
 .admin-table-scroll { min-width: 0; overflow: auto; overscroll-behavior-x: contain; }
 .admin-student-table { width: 100%; min-width: 1380px; border-collapse: collapse; text-align: left; }
@@ -276,6 +278,11 @@
 .admin-edit-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .admin-edit-form label, .admin-login-form label { display: grid; gap: 7px; color: #334155; font-size: 11px; font-weight: 600; }
 .admin-edit-form input, .admin-edit-form select, .admin-login-form input { width: 100%; height: 40px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; outline: 0; color: #1e293b; background: #fff; font-size: 12px; }
+.admin-gender-field { display: grid; align-content: start; min-width: 0; gap: 7px; margin: 0; padding: 0; border: 0; color: #334155; font-size: 11px; font-weight: 600; }
+.admin-gender-field legend { padding: 0; }
+.admin-gender-options { display: flex; min-height: 40px; align-items: center; gap: 24px; }
+.admin-gender-options label { display: flex; min-height: 40px; align-items: center; gap: 8px; cursor: pointer; }
+.admin-edit-form .admin-gender-options input[type="radio"] { width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--accent); }
 .admin-edit-field-error { color: #b42318; font-size: 10px; font-weight: 500; }
 .admin-form-error { grid-column: 1 / -1; margin: 0; color: #b42318; font-size: 11px; }
 .admin-modal-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 20px; }
@@ -384,8 +391,8 @@
   .admin-department-footer { align-items: flex-start; flex-direction: column; }
   .admin-toolbar { align-items: stretch; padding: 12px; }
   .admin-search, .admin-department-filter, .admin-year-level-filter { flex-basis: 100%; }
-  .admin-download-actions { flex: 1 1 100%; }
-  .admin-download-actions button { flex: 1; min-width: 0; padding: 0 7px; font-size: 9px; white-space: normal; }
+  .admin-export-actions { flex: 1 1 100%; }
+  .admin-export-actions button { flex: 1; min-width: 0; padding: 0 7px; font-size: 9px; white-space: normal; }
   .admin-date { align-self: flex-start; }
   .admin-table-footer { align-items: flex-start; flex-direction: column; padding: 11px 12px; }
   .admin-table-footer > div { width: 100%; justify-content: flex-start; flex-wrap: wrap; }
@@ -428,8 +435,7 @@
   .admin-shell .admin-field-control .searchable-select-control input.searchable-select-input { height: 44px; font-size: 16px; }
   .admin-primary,
   .admin-secondary,
-  .admin-word-button,
-  .admin-report-button { min-height: 44px; white-space: normal; }
+  .admin-export-button { min-height: 44px; white-space: normal; }
   .admin-row-actions button { width: 44px; min-height: 44px; }
   .admin-row-actions button.admin-view-button { min-width: 56px; min-height: 44px; }
   .admin-table-footer button { min-width: 44px; min-height: 44px; }
@@ -445,8 +451,8 @@
   .admin-topbar { gap: 8px; padding-right: 10px; padding-left: 10px; }
   .admin-page-content { padding-right: 10px; padding-left: 10px; }
   .admin-table-heading { padding-right: 12px; padding-left: 12px; }
-  .admin-download-actions { flex-direction: column; }
-  .admin-download-actions button { width: 100%; }
+  .admin-export-actions { flex-direction: column; }
+  .admin-export-actions button { width: 100%; }
   .admin-modal-backdrop { padding: 8px; }
   .admin-registration-page-content { padding: 9px; }
   .admin-registration-brand strong { font-size: 14px; }

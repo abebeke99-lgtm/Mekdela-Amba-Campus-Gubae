@@ -45,7 +45,7 @@ export function studentRecord(row) {
     lastName: row.last_name,
     phoneNumber: row.phone_number,
     email: row.email,
-    age: row.age,
+    gender: row.gender,
     yearLevel: row.year_level,
     departmentId: row.department_id,
     department: row.department_id ? { id: row.department_id, name: row.department_name } : null,
@@ -69,7 +69,7 @@ export function studentRecord(row) {
 export async function findStudent(database, studentId) {
   const result = await database.query(
     `SELECT s.id, s.username, s.first_name, s.last_name, s.phone_number, s.email, s.is_active,
-            s.age, s.year_level,
+            s.gender, s.year_level,
             s.department_id, d.name AS department_name,
             s.region_id, r.name AS region_name,
             s.zone_id, z.name AS zone_name,

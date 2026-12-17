@@ -80,15 +80,18 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
   assert.ok(migrationResult.rows.some((row) => row.version === '008_student_age_year_level.sql'));
   assert.ok(migrationResult.rows.some((row) => row.version === '009_system_settings.sql'));
   assert.ok(migrationResult.rows.some((row) => row.version === '010_contact_legacy_subject_nullable.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '011_student_age_gender_standardization.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '012_remove_student_age.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '013_contact_mobile_phone.sql'));
 
   const expectedColumns = {
     admins: ['id', 'username', 'password_hash', 'created_at', 'updated_at', 'is_active', 'first_name', 'last_name'],
-    students: ['id', 'first_name', 'last_name', 'phone_number', 'email', 'department_id', 'region_id', 'zone_id', 'woreda_id', 'password_hash', 'registration_status', 'created_at', 'updated_at', 'is_active', 'username', 'age', 'year_level'],
+    students: ['id', 'first_name', 'last_name', 'phone_number', 'email', 'department_id', 'region_id', 'zone_id', 'woreda_id', 'password_hash', 'registration_status', 'created_at', 'updated_at', 'is_active', 'username', 'gender', 'age', 'year_level'],
     departments: ['id', 'name', 'created_at', 'updated_at', 'is_active'],
     regions: ['id', 'name', 'created_at', 'updated_at'],
     zones: ['id', 'region_id', 'name', 'created_at', 'updated_at'],
     woredas: ['id', 'zone_id', 'name', 'created_at', 'updated_at'],
-    contact_messages: ['id', 'full_name', 'email', 'legacy_subject', 'message', 'submitted_at'],
+    contact_messages: ['id', 'full_name', 'mobile_phone', 'email', 'legacy_subject', 'message', 'submitted_at'],
     app_sessions: ['token_hash', 'admin_id', 'student_id', 'created_at', 'expires_at', 'last_seen_at'],
     audit_logs: ['id', 'actor_admin_id', 'actor_student_id', 'action', 'entity_type', 'entity_id', 'metadata', 'created_at'],
     system_settings: ['id', 'is_open', 'closed_message', 'updated_at', 'updated_by'],
@@ -111,7 +114,24 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     for (const columnName of tableColumns) {
       assert.ok(existingColumns.get(tableName).has(columnName), `missing ${tableName}.${columnName}`);
     }
+    const phoneColumnTypes = await database.query(
+      `SELECT table_name, column_name, data_type
+       FROM information_schema.columns
+       WHERE table_schema = current_schema()
+         AND (table_name, column_name) IN (
+           ('students', 'phone_number'),
+           ('contact_messages', 'mobile_phone')
+         )`,
+    );
+    assert.deepEqual(
+      phoneColumnTypes.rows.map((row) => [row.table_name, row.column_name, row.data_type]).sort(),
+      [
+        ['contact_messages', 'mobile_phone', 'text'],
+        ['students', 'phone_number', 'text'],
+      ],
+    );
   }
+  assert.equal(existingColumns.get('students').has('age'), true);
 
   const requiredIndexes = [
     'departments_name_ci_uq',
@@ -236,6 +256,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .post('/api/contact/messages')
       .send({
         fullName: `Contact ${firstName}`,
+        mobilePhone: '0912345678',
         email: `${prefix}@example.test`,
         message: 'This temporary test message must be removed after the test.',
       })
@@ -244,11 +265,12 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(contactSubmission.body.emailSent, false);
     assert.match(contactSubmission.body.message, /saved/i);
     const storedContactMessage = await database.query(
-      'SELECT full_name AS "fullName", message FROM contact_messages WHERE id = $1',
+      'SELECT full_name AS "fullName", mobile_phone AS "mobilePhone", message FROM contact_messages WHERE id = $1',
       [contactMessageId],
     );
     assert.equal(storedContactMessage.rowCount, 1);
     assert.equal(storedContactMessage.rows[0].fullName, `Contact ${firstName}`);
+    assert.equal(storedContactMessage.rows[0].mobilePhone, '0912345678');
     assert.equal(storedContactMessage.rows[0].message, 'This temporary test message must be removed after the test.');
     await request(app).get('/api/admin/contact-messages').expect(401);
     const adminContactMessages = await admin.get('/api/admin/contact-messages?search=ignored').expect(400);
@@ -258,6 +280,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     const savedContactMessage = savedContactMessages.body.items.find((item) => item.id === contactMessageId);
     assert.equal(savedContactMessage.fullName, `Contact ${firstName}`);
     assert.equal(savedContactMessage.email, `${prefix}@example.test`);
+    assert.equal(savedContactMessage.mobilePhone, '0912345678');
     assert.equal(savedContactMessage.message, 'This temporary test message must be removed after the test.');
 
     await request(app).get('/api/admin/students').expect(401);
@@ -443,7 +466,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       lastName: 'Test Student',
       phoneNumber,
       departmentId,
-      age: 21,
+      gender: 'M',
       yearLevel: '1st Year',
       regionId,
       zoneId,
@@ -455,7 +478,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       lastName: registration.lastName,
       phoneNumber: `+1444${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`,
       departmentId,
-      age: 21,
+      gender: 'F',
       yearLevel: '1st Year',
       regionName: `  integration region ${prefix}  `,
       zoneName: `  integration zone ${prefix}  `,
@@ -495,8 +518,14 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .expect(201);
     publicStudentId = publicCreated.body.student.id;
     assert.ok(publicCreated.body.student.username);
-    assert.equal(publicCreated.body.student.age, publicRegistration.age);
+    assert.equal(Object.hasOwn(publicCreated.body.student, 'age'), false);
+    assert.equal(publicCreated.body.student.gender, 'F');
     assert.equal(publicCreated.body.student.yearLevel, publicRegistration.yearLevel);
+    const storedPublicDemographics = await database.query(
+      'SELECT gender FROM students WHERE id = $1',
+      [publicStudentId],
+    );
+    assert.equal(storedPublicDemographics.rows[0].gender, 'F');
     assert.equal(publicCreated.body.student.regionName, `Integration Region ${prefix}`);
     assert.equal(publicCreated.body.student.zoneName, `Integration Zone ${prefix}`);
     assert.equal(publicCreated.body.student.woredaName, `Integration Woreda ${prefix}`);
@@ -518,12 +547,16 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
 
     await request(app)
       .post('/api/auth/register')
-      .send({ ...publicRegistration, age: 14 })
+      .send({ ...publicRegistration, age: 21 })
       .expect(400);
-    const { age: _missingAge, ...missingPublicAge } = publicRegistration;
     await request(app)
       .post('/api/auth/register')
-      .send(missingPublicAge)
+      .send({ ...publicRegistration, gender: 'Female' })
+      .expect(400);
+    const { gender: _missingGender, ...missingPublicGender } = publicRegistration;
+    await request(app)
+      .post('/api/auth/register')
+      .send(missingPublicGender)
       .expect(400);
     await request(app)
       .post('/api/auth/register')
@@ -543,12 +576,12 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
         ...publicRegistration,
         firstName: `PublicLevel${index}${prefix}`,
         phoneNumber: `+1666${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`,
-        age: 20 + index,
         yearLevel,
         departmentId: ['Remedial', '12th Grade'].includes(yearLevel) ? null : departmentId,
       }).expect(201);
       publicYearLevelStudentIds.push(publicYearLevelStudent.body.student.id);
-      assert.equal(publicYearLevelStudent.body.student.age, 20 + index);
+      assert.equal(Object.hasOwn(publicYearLevelStudent.body.student, 'age'), false);
+      assert.equal(publicYearLevelStudent.body.student.gender, 'F');
       assert.equal(publicYearLevelStudent.body.student.yearLevel, yearLevel);
       assert.equal(publicYearLevelStudent.body.student.departmentId, ['Remedial', '12th Grade'].includes(yearLevel) ? null : departmentId);
       assert.equal(JSON.stringify(publicYearLevelStudent.body).includes('password_hash'), false);
@@ -558,7 +591,8 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
         .expect(200);
       assert.ok(yearLevelList.body.items.some((item) => item.id === publicYearLevelStudent.body.student.id));
       const adminStudentView = await admin.get(`/api/admin/students/${publicYearLevelStudent.body.student.id}`).expect(200);
-      assert.equal(adminStudentView.body.student.age, 20 + index);
+      assert.equal(Object.hasOwn(adminStudentView.body.student, 'age'), false);
+      assert.equal(adminStudentView.body.student.gender, 'F');
       assert.equal(adminStudentView.body.student.yearLevel, yearLevel);
       const studentView = request.agent(app);
       await studentView.post('/api/auth/login').send({
@@ -567,13 +601,15 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       }).expect(200);
       const myInformation = await studentView.get('/api/student/profile').expect(200);
       assert.equal(myInformation.body.profile.id, publicYearLevelStudent.body.student.id);
-      assert.equal(myInformation.body.profile.age, 20 + index);
+      assert.equal(Object.hasOwn(myInformation.body.profile, 'age'), false);
+      assert.equal(myInformation.body.profile.gender, 'F');
       assert.equal(myInformation.body.profile.yearLevel, yearLevel);
       const readOnlyInformation = await studentView.get('/api/student/information')
         .query({ studentId })
         .expect(200);
       assert.equal(readOnlyInformation.body.student.id, publicYearLevelStudent.body.student.id);
-      assert.equal(readOnlyInformation.body.student.age, 20 + index);
+      assert.equal(Object.hasOwn(readOnlyInformation.body.student, 'age'), false);
+      assert.equal(readOnlyInformation.body.student.gender, 'F');
       assert.equal(readOnlyInformation.body.student.yearLevel, yearLevel);
       assert.equal(JSON.stringify(readOnlyInformation.body).includes('password_hash'), false);
       await studentView.get(`/api/student/information/${studentId}`).expect(404);
@@ -617,6 +653,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       role: 'student',
       status: 'active',
       departmentId,
+      gender: 'F',
       sortBy: 'firstName',
       sortOrder: 'asc',
     }).expect(200);
@@ -624,10 +661,14 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(userList.body.items[0].username, publicCreated.body.student.username);
     assert.equal(userList.body.items[0].role, 'student');
     assert.equal(userList.body.items[0].isActive, true);
+    assert.equal(userList.body.items[0].gender, 'F');
+    assert.equal(Object.hasOwn(userList.body.items[0], 'age'), false);
     assert.equal(JSON.stringify(userList.body).includes('password_hash'), false);
     const userDetails = await admin.get(`/api/admin/users/student/${publicStudentId}`).expect(200);
     assert.equal(userDetails.body.user.region.name, `Integration Region ${prefix}`);
     assert.equal(userDetails.body.user.isActive, true);
+    assert.equal(userDetails.body.user.gender, 'F');
+    assert.equal(Object.hasOwn(userDetails.body.user, 'age'), false);
     assert.equal(JSON.stringify(userDetails.body).includes('password_hash'), false);
 
     await request(app)
@@ -672,18 +713,18 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
 
     await admin.post('/api/admin/students').send({
       ...registration,
-      age: 14,
+      age: 21,
     }).expect(400);
     await admin.post('/api/admin/students').send({
       ...registration,
-      age: 18.5,
+      gender: 'Female',
     }).expect(400);
     await admin.post('/api/admin/students').send({
       ...registration,
       yearLevel: 'Graduate',
     }).expect(400);
-    const { age: _age, ...registrationWithoutAge } = registration;
-    await admin.post('/api/admin/students').send(registrationWithoutAge).expect(400);
+    const { gender: _gender, ...registrationWithoutGender } = registration;
+    await admin.post('/api/admin/students').send(registrationWithoutGender).expect(400);
     const { yearLevel: _yearLevel, ...registrationWithoutYearLevel } = registration;
     await admin.post('/api/admin/students').send(registrationWithoutYearLevel).expect(400);
     await admin.post('/api/admin/students').send({
@@ -694,7 +735,8 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     const created = await admin.post('/api/admin/students').send(registration).expect(201);
     studentId = created.body.student.id;
     assert.equal(created.body.student.phoneNumber, phoneNumber);
-    assert.equal(created.body.student.age, registration.age);
+    assert.equal(Object.hasOwn(created.body.student, 'age'), false);
+    assert.equal(created.body.student.gender, 'M');
     assert.equal(created.body.student.yearLevel, registration.yearLevel);
     assert.equal(created.body.student.departmentName, `Renamed Integration Department ${prefix}`);
     const departmentRename = await admin.put(`/api/admin/departments/${departmentId}`).send({
@@ -704,7 +746,8 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(departmentRename.body.item.isActive, true);
     const linkedStudent = await admin.get(`/api/admin/students/${studentId}`).expect(200);
     assert.equal(linkedStudent.body.student.departmentId, departmentId);
-    assert.equal(linkedStudent.body.student.age, registration.age);
+    assert.equal(Object.hasOwn(linkedStudent.body.student, 'age'), false);
+    assert.equal(linkedStudent.body.student.gender, 'M');
     assert.equal(linkedStudent.body.student.yearLevel, registration.yearLevel);
     assert.equal(linkedStudent.body.student.departmentName, `Final Department Name ${prefix}`);
     assert.ok((await request(app).get('/api/departments').expect(200)).body.items
@@ -718,12 +761,12 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
         ...registration,
         firstName: `${firstName}Level${index}`,
         phoneNumber: `+1777${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`,
-        age: 18 + index,
         yearLevel,
         departmentId: ['Remedial', '12th Grade'].includes(yearLevel) ? null : departmentId,
       }).expect(201);
       yearLevelStudentIds.push(yearLevelStudent.body.student.id);
-      assert.equal(yearLevelStudent.body.student.age, 18 + index);
+      assert.equal(Object.hasOwn(yearLevelStudent.body.student, 'age'), false);
+      assert.equal(yearLevelStudent.body.student.gender, 'M');
       assert.equal(yearLevelStudent.body.student.yearLevel, yearLevel);
       assert.equal(yearLevelStudent.body.student.departmentId, ['Remedial', '12th Grade'].includes(yearLevel) ? null : departmentId);
       assert.equal(JSON.stringify(yearLevelStudent.body).includes('password_hash'), false);
@@ -734,7 +777,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
         .expect(200);
       assert.ok(filteredYearLevel.body.items.some((item) => item.id === yearLevelStudent.body.student.id));
       const yearLevelDetails = await admin.get(`/api/admin/students/${yearLevelStudent.body.student.id}`).expect(200);
-      assert.equal(yearLevelDetails.body.student.age, 18 + index);
+      assert.equal(Object.hasOwn(yearLevelDetails.body.student, 'age'), false);
       assert.equal(yearLevelDetails.body.student.yearLevel, yearLevel);
       assert.equal(yearLevelDetails.body.student.departmentId, ['Remedial', '12th Grade'].includes(yearLevel) ? null : departmentId);
       assert.equal(JSON.stringify(yearLevelDetails.body).includes('password_hash'), false);
@@ -812,6 +855,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
         sortOrder: 'asc',
       })
       .expect(200);
+    await admin.get('/api/admin/students').query({ age: 21 }).expect(400);
     assert.equal(filtered.body.total, 2);
     assert.equal(filtered.body.items.length, 2);
     assert.ok(filtered.body.items[0].registrationDate);
@@ -863,8 +907,11 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       zoneName: `  Edited Zone ${prefix}  `,
       woredaName: `  Edited Woreda ${prefix}  `,
       registrationStatus: 'Registered',
+      gender: 'F',
     }).expect(200);
     assert.equal(updatedStudent.body.student.registrationStatus, 'Registered');
+    assert.equal(Object.hasOwn(updatedStudent.body.student, 'age'), false);
+    assert.equal(updatedStudent.body.student.gender, 'F');
     assert.equal(updatedStudent.body.student.regionName, `Edited Region ${prefix}`);
     assert.equal(updatedStudent.body.student.zoneName, `Edited Zone ${prefix}`);
     assert.equal(updatedStudent.body.student.woredaName, `Edited Woreda ${prefix}`);
@@ -881,6 +928,16 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(exportedStudent.region.name, `Edited Region ${prefix}`);
     assert.equal(exportedStudent.zone.name, `Edited Zone ${prefix}`);
     assert.equal(exportedStudent.woreda.name, `Edited Woreda ${prefix}`);
+    assert.equal(Object.hasOwn(exportedStudent, 'age'), false);
+    assert.equal(exportedStudent.gender, 'F');
+    const filteredFemaleStudents = await admin.get('/api/admin/students')
+      .query({ gender: 'F', search: 'Female' })
+      .expect(200);
+    assert.ok(filteredFemaleStudents.body.items.some((item) => item.id === studentId));
+    const filteredFemaleUsers = await admin.get('/api/admin/users')
+      .query({ role: 'student', gender: 'F' })
+      .expect(200);
+    assert.ok(filteredFemaleUsers.body.items.some((item) => item.id === studentId && item.gender === 'F'));
 
     const dashboard = await admin.get('/api/admin/dashboard/analytics').expect(200);
     const analytics = dashboard.body.analytics;
@@ -892,14 +949,22 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(departmentTotals.body.statistics.activeDepartments, 19);
     assert.equal(departmentTotals.body.statistics.inactiveDepartments, 1);
     assert.ok(analytics.regionStatistics.find((item) => item.id === regionId)?.studentCount >= 2);
-    assert.ok(analytics.recentRegistrations.some((item) => item.id === studentId));
+    const genderCounts = await database.query(
+      'SELECT gender, count(*)::int AS "studentCount" FROM students GROUP BY gender ORDER BY gender NULLS LAST',
+    );
+    assert.deepEqual(analytics.genderStatistics, genderCounts.rows);
+    const recentStudent = analytics.recentRegistrations.find((item) => item.id === studentId);
+    assert.ok(recentStudent);
+    assert.equal(Object.hasOwn(recentStudent, 'age'), false);
+    assert.equal(recentStudent.gender, 'F');
     assert.ok(analytics.recentRegistrations.some((item) => item.id === duplicateNameStudentId));
     assert.equal(analytics.registrationTrends.length, 12);
     assert.ok(analytics.registrationTrends.reduce((sum, item) => sum + item.registrations, 0) >= 2);
 
     const profile = await student.get('/api/student/profile').expect(200);
     assert.equal(profile.body.profile.id, studentId);
-    assert.equal(profile.body.profile.age, registration.age);
+    assert.equal(Object.hasOwn(profile.body.profile, 'age'), false);
+    assert.equal(profile.body.profile.gender, 'F');
     assert.equal(profile.body.profile.yearLevel, registration.yearLevel);
     assert.equal(profile.body.profile.departmentId, departmentId);
     const studentDepartments = await student.get('/api/student/departments').expect(200);
@@ -914,11 +979,18 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.ok(updatedDepartment);
     const profileChanges = {
       phoneNumber: updatedPhone,
+      gender: 'M',
       departmentId: updatedDepartment.id,
       regionName: `New Region ${prefix}`,
       zoneName: `New Zone ${prefix}`,
       woredaName: `New Woreda ${prefix}`,
     };
+    await student.put('/api/student/profile')
+      .send({ ...profileChanges, age: 25 })
+      .expect(400);
+    await student.put('/api/student/profile')
+      .send({ ...profileChanges, gender: 'Female' })
+      .expect(400);
     await student.put('/api/student/profile')
       .send({ ...profileChanges, phoneNumber: secondPhone })
       .expect(409);

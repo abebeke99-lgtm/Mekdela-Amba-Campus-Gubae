@@ -3,7 +3,7 @@ import nodemailer from 'nodemailer';
 const CONTACT_RECIPIENT = 'bekelea906@gmail.com';
 
 export function createContactMailer({ env = process.env, createTransport = nodemailer.createTransport } = {}) {
-  return async function sendContactEmail({ fullName, email, message }) {
+  return async function sendContactEmail({ fullName, mobilePhone, email, message }) {
     const host = env.SMTP_HOST?.trim();
     const port = Number(env.SMTP_PORT);
     const username = env.SMTP_USER?.trim();
@@ -33,7 +33,7 @@ export function createContactMailer({ env = process.env, createTransport = nodem
       to: CONTACT_RECIPIENT,
       replyTo: email,
       subject: 'New message from the Mekdela Amba Campus Gubae website',
-      text: `Name: ${fullName}\nEmail: ${email}\n\n${message}`,
+      text: `Name: ${fullName}\nMobile phone: ${mobilePhone}\nEmail: ${email}\n\n${message}`,
     });
   };
 }

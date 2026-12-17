@@ -19,11 +19,13 @@ import { api } from './services/api.js';
 import PasswordField from './components/PasswordField.jsx';
 import { passwordLengthError } from './utils/passwordValidation.js';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
+import { GENDER_OPTIONS, genderLabel } from './utils/studentFields.js';
 
 const EMPTY_FIELDS = {
   firstName: '',
   lastName: '',
   phoneNumber: '',
+  gender: '',
   departmentId: '',
   regionName: '',
   zoneName: '',
@@ -33,6 +35,7 @@ const REGISTRATION_ERROR_KEYS = {
   firstName: ['firstName', 'first_name'],
   lastName: ['lastName', 'last_name'],
   phoneNumber: ['phoneNumber', 'phone_number'],
+  gender: ['gender'],
   departmentId: ['departmentId', 'department_id'],
   regionName: ['regionName', 'region_name'],
   zoneName: ['zoneName', 'zone_name'],
@@ -82,6 +85,7 @@ function profileFields(profile) {
     firstName: profile?.firstName || '',
     lastName: profile?.lastName || '',
     phoneNumber: profile?.phoneNumber || '',
+    gender: profile?.gender || '',
     departmentId: String(profile?.departmentId || profile?.department?.id || ''),
     regionName: profile?.region?.name || profile?.regionName || '',
     zoneName: profile?.zone?.name || profile?.zoneName || '',
@@ -365,6 +369,7 @@ function App() {
     }
     const errors = {
       phoneNumber: validPhone(fields.phoneNumber) ? '' : 'Enter a phone number containing 7 to 15 digits.',
+      gender: GENDER_OPTIONS.some((option) => option.value === fields.gender) ? '' : 'Please select M or F.',
       departmentId: departments.some((item) => String(item.id) === fields.departmentId) ? '' : 'Select a department.',
       regionName: fields.regionName.trim() ? '' : 'Region is required.',
       zoneName: fields.zoneName.trim() ? '' : 'Zone is required.',
@@ -378,6 +383,7 @@ function App() {
 
     const values = {
       phoneNumber: fields.phoneNumber.trim(),
+      gender: fields.gender,
       departmentId: fields.departmentId,
       regionName: fields.regionName.trim(),
       zoneName: fields.zoneName.trim(),
@@ -528,7 +534,7 @@ function App() {
                 <div className="registration-view-grid">
                   <InformationDetail label="First Name" value={studentInformation.firstName} />
                   <InformationDetail label="Last Name" value={studentInformation.lastName} />
-                  <InformationDetail label="Age" value={studentInformation.age} />
+                  <InformationDetail label="Gender" value={t(genderLabel(studentInformation.gender))} />
                   <InformationDetail label="Phone Number" value={studentInformation.phoneNumber} />
                   <InformationDetail label="Year Level" value={studentInformation.yearLevel} />
                   <InformationDetail label="Department" value={studentInformation.department?.name || studentInformation.departmentName} />
@@ -560,6 +566,18 @@ function App() {
                     <Field label="First Name"><input autoComplete="given-name" maxLength="80" value={fields.firstName} readOnly /></Field>
                     <Field label="Last Name"><input autoComplete="family-name" maxLength="80" value={fields.lastName} readOnly /></Field>
                     <Field label="Phone Number" error={registrationErrors.phoneNumber}><input type="tel" autoComplete="tel" inputMode="tel" maxLength="24" value={fields.phoneNumber} onChange={(event) => changeField('phoneNumber', event.target.value)} pattern="[+()0-9. -]{7,24}" title={t('Enter a phone number containing 7 to 15 digits.')} aria-invalid={Boolean(registrationErrors.phoneNumber)} required /></Field>
+                    <fieldset className={`form-field form-radio-field ${registrationErrors.gender ? 'has-error' : ''}`} aria-invalid={Boolean(registrationErrors.gender)} aria-describedby={registrationErrors.gender ? 'field-error-gender' : undefined}>
+                      <legend>{t('Gender')}<b aria-hidden="true">*</b></legend>
+                      <div className="form-radio-options">
+                        {GENDER_OPTIONS.map(({ value }) => (
+                          <label key={value}>
+                            <input type="radio" name="gender" value={value} checked={fields.gender === value} required onChange={(event) => changeField('gender', event.target.value)} />
+                            {value}
+                          </label>
+                        ))}
+                      </div>
+                      {registrationErrors.gender && <small id="field-error-gender" className="field-error">{t(registrationErrors.gender)}</small>}
+                    </fieldset>
                     <Field label="Department" error={registrationErrors.departmentId}><SelectField value={fields.departmentId} onChange={(value) => changeField('departmentId', value)} disabled={loadingDepartments} placeholder={loadingDepartments ? 'Loading departments…' : 'Select Your Department'} items={departments} invalid={Boolean(registrationErrors.departmentId)} /></Field>
                     <Field label="Region" error={registrationErrors.regionName}><input type="text" maxLength="100" value={fields.regionName} onChange={(event) => changeField('regionName', event.target.value)} aria-invalid={Boolean(registrationErrors.regionName)} required /></Field>
                     <Field label="Zone" error={registrationErrors.zoneName}><input type="text" maxLength="100" value={fields.zoneName} onChange={(event) => changeField('zoneName', event.target.value)} aria-invalid={Boolean(registrationErrors.zoneName)} required /></Field>
@@ -572,6 +590,7 @@ function App() {
                   <div className="registration-view-grid">
                     <Detail label="First Name" value={profile.firstName} />
                     <Detail label="Last Name" value={profile.lastName} />
+                    <Detail label="Gender" value={t(genderLabel(profile.gender))} />
                     <Detail label="Phone Number" value={profile.phoneNumber} />
                     <Detail label="Department" value={departmentName(profile)} />
                     <Detail label="Region" value={locationName(profile, 'region')} />

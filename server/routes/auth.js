@@ -142,7 +142,7 @@ router.post('/auth/register', registrationLimiter, async (request, response) => 
     const { regionId, zoneId, woredaId } = await resolveLocationNames(client, input);
     const result = await client.query(
       `INSERT INTO students
-         (id, username, first_name, last_name, phone_number, age, year_level,
+         (id, username, first_name, last_name, phone_number, gender, year_level,
           department_id, region_id, zone_id, woreda_id, password_hash)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING id`,
@@ -152,7 +152,7 @@ router.post('/auth/register', registrationLimiter, async (request, response) => 
         input.firstName,
         input.lastName,
         normalizePhone(input.phoneNumber),
-        input.age,
+        input.gender,
         input.yearLevel,
         input.departmentId,
         regionId,

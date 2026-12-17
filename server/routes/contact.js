@@ -33,10 +33,10 @@ export function createContactRouter({
     if (input.website) throw new HttpError(400, 'We could not process this submission.');
 
     const result = await getDatabase().query(
-      `INSERT INTO contact_messages (full_name, email, message)
-       VALUES ($1, $2, $3)
+      `INSERT INTO contact_messages (full_name, mobile_phone, email, message)
+       VALUES ($1, $2, $3, $4)
        RETURNING id, submitted_at AS "submittedAt"`,
-      [input.fullName, input.email, input.message],
+      [input.fullName, input.mobilePhone, input.email, input.message],
     );
     const item = result.rows[0];
     if (!item) throw new Error('Contact message insert did not return a saved record.');

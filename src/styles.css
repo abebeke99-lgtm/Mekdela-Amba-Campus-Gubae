@@ -126,6 +126,12 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .form-field select:disabled { color: #8c9bb2; background: #f8fafc; }
 .form-field input[aria-invalid="true"], .form-field select[aria-invalid="true"] { border-color: #c4453e; }
 .field-error { color: #a8322b; font-size: 11px; font-weight: 500; }
+.form-radio-field { min-width: 0; margin: 0; padding: 0; border: 0; }
+.form-radio-field legend { padding: 0; color: var(--text); font-size: 12px; font-weight: 650; }
+.form-radio-field legend b { color: #d43b36; }
+.form-radio-options { display: flex; min-height: 44px; align-items: center; gap: 24px; }
+.form-radio-options label { display: flex; min-height: 44px; align-items: center; gap: 8px; color: var(--text); cursor: pointer; font-size: 13px; font-weight: 400; }
+.form-radio-options input[type="radio"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .error-state { flex-direction: column; color: #913d34; }
 .error-state .secondary-button { margin-top: 3px; }
 .select-control { position: relative; display: block; }

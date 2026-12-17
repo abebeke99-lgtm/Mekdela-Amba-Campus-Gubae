@@ -2,6 +2,12 @@ import { z } from 'zod';
 import { HttpError } from './errors.js';
 
 const name = z.string().trim().min(1).max(80);
+const nameValidationError = 'Enter your name using letters only.';
+const nameCharacters = /^[\p{L}\p{M} ]+$/u;
+const registrationName = z.string({ error: nameValidationError }).trim()
+  .min(1, nameValidationError)
+  .max(80)
+  .regex(nameCharacters, nameValidationError);
 const locationName = z.string().trim().min(1).max(100);
 const uuid = z.string().uuid();
 const password = z.string()
@@ -9,8 +15,11 @@ const password = z.string()
   .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, 'Password must use no more than 72 UTF-8 bytes.');
 const providedPassword = z.string().min(1).max(256);
 const phone = z.string().trim().min(7).max(30).regex(/^\+?[0-9().\-\s]+$/);
+const phoneValidationError = 'Enter 10 digits starting with 09 or 07.';
+const localMobilePhone = z.string({ error: phoneValidationError })
+  .regex(/^0[79][0-9]{8}$/, phoneValidationError);
 const yearLevel = z.enum(['Remedial', '12th Grade', '1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year']);
-const age = z.number().int().min(15).max(80);
+const gender = z.enum(['M', 'F']);
 const adminUsername = z.string().trim()
   .min(4, 'Username must be 4 to 30 characters.')
   .max(30, 'Username must be 4 to 30 characters.')
@@ -60,7 +69,7 @@ const studentCreateFields = {
   lastName: name,
   phoneNumber: phone,
   departmentId: uuid.nullable(),
-  age,
+  gender,
   yearLevel,
   password,
 };
@@ -93,6 +102,9 @@ export const studentCreateSchema = z.union([
 
 export const publicStudentRegistrationSchema = z.object({
   ...studentCreateFields,
+  firstName: registrationName,
+  lastName: registrationName,
+  phoneNumber: localMobilePhone,
   regionName: locationName,
   zoneName: locationName,
   woredaName: locationName,
@@ -103,6 +115,7 @@ const studentUpdateFields = {
   lastName: name,
   phoneNumber: phone,
   departmentId: uuid.nullable(),
+  gender,
   registrationStatus: z.enum(['Active', 'Registered', 'Pending', 'Not Registered']),
 };
 
@@ -125,6 +138,7 @@ export const studentUpdateSchema = z.union([
 
 export const studentProfileUpdateSchema = z.object({
   phoneNumber: phone,
+  gender,
   departmentId: uuid,
   regionName: locationName,
   zoneName: locationName,
@@ -141,9 +155,11 @@ export const studentPasswordUpdateSchema = z.object({
 }).strict();
 
 export const contactMessageSchema = z.object({
-  fullName: z.string().trim()
-    .min(1, 'Enter your full name.')
-    .max(120, 'Full name must be 120 characters or fewer.'),
+  fullName: z.string({ error: nameValidationError }).trim()
+    .min(2, nameValidationError)
+    .max(120, 'Full name must be 120 characters or fewer.')
+    .regex(nameCharacters, nameValidationError),
+  mobilePhone: localMobilePhone,
   email: z.string().trim()
     .min(1, 'Enter your email address.')
     .email('Enter a valid email address.')
@@ -176,7 +192,8 @@ export const studentListQuerySchema = z.object({
   search: z.string().trim().max(100).default(''),
   departmentId: uuid.optional(),
   yearLevel: yearLevel.optional(),
-  sortBy: z.enum(['registrationDate', 'firstName', 'lastName', 'phoneNumber', 'department', 'status']).default('registrationDate'),
+  gender: gender.optional(),
+  sortBy: z.enum(['registrationDate', 'firstName', 'lastName', 'phoneNumber', 'gender', 'department', 'status']).default('registrationDate'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 }).strict();
 export const adminUserListQuerySchema = z.object({
@@ -186,7 +203,8 @@ export const adminUserListQuerySchema = z.object({
   role: z.enum(['admin', 'student']).optional(),
   status: z.enum(['active', 'inactive']).optional(),
   departmentId: uuid.optional(),
-  sortBy: z.enum(['id', 'firstName', 'lastName', 'username', 'phoneNumber', 'department', 'role', 'status', 'registrationDate']).default('registrationDate'),
+  gender: gender.optional(),
+  sortBy: z.enum(['id', 'firstName', 'lastName', 'username', 'phoneNumber', 'gender', 'department', 'role', 'status', 'registrationDate']).default('registrationDate'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 }).strict();
 export const adminUserStatusSchema = z.object({ isActive: z.boolean() }).strict();

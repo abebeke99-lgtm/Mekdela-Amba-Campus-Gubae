@@ -32,7 +32,7 @@ async function request(path, options = {}) {
     });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new ApiError('Cannot reach the server. Check the API proxy and your connection.', 0);
+    throw new ApiError('Server offline', 0);
   }
 
   if (response.status === 204 || response.status === 205) return null;
@@ -42,6 +42,9 @@ async function request(path, options = {}) {
   const payload = isJson ? await response.json().catch(() => null) : null;
 
   if (!response.ok) {
+    if ([502, 503, 504].includes(response.status)) {
+      throw new ApiError('Server offline', response.status);
+    }
     if (response.status === 404 && path === '/api/auth/student/login') {
       console.error(`[api] Student login endpoint returned 404 for ${method} ${path}; verify backend route registration.`);
       throw new ApiError('The student authentication service is unavailable. Please contact support.', 404);
@@ -312,7 +315,7 @@ export const api = {
     });
   },
 
-  async users({ page = 1, pageSize = 10, search = '', role = '', status = '', departmentId = '', sortBy = 'registrationDate', sortOrder = 'desc', signal } = {}) {
+  async users({ page = 1, pageSize = 10, search = '', role = '', status = '', departmentId = '', gender = '', sortBy = 'registrationDate', sortOrder = 'desc', signal } = {}) {
     const query = new URLSearchParams({
       page: String(page),
       pageSize: String(pageSize),
@@ -323,6 +326,7 @@ export const api = {
     if (role) query.set('role', role);
     if (status) query.set('status', status);
     if (departmentId) query.set('departmentId', departmentId);
+    if (gender) query.set('gender', gender);
     const payload = await request(`/api/admin/users?${query}`, { signal });
     const items = getCollection(payload, 'items');
     const total = payload?.total ?? payload?.data?.total;
@@ -378,7 +382,7 @@ export const api = {
     return getCollection(payload, 'items');
   },
 
-  async students({ departmentId = '', yearLevel = '', search = '', page = 1, pageSize = 8, sortBy = 'registrationDate', sortOrder = 'desc', signal } = {}) {
+  async students({ departmentId = '', yearLevel = '', gender = '', search = '', page = 1, pageSize = 8, sortBy = 'registrationDate', sortOrder = 'desc', signal } = {}) {
     const query = new URLSearchParams({
       page: String(page),
       pageSize: String(pageSize),
@@ -387,6 +391,7 @@ export const api = {
     });
     if (departmentId) query.set('departmentId', departmentId);
     if (yearLevel) query.set('yearLevel', yearLevel);
+    if (gender) query.set('gender', gender);
     if (search.trim()) query.set('search', search.trim());
 
     const payload = await request(`/api/admin/students?${query}`, { signal });
@@ -398,7 +403,7 @@ export const api = {
     };
   },
 
-  async allStudents({ departmentId = '', yearLevel = '', search = '', sortBy = 'registrationDate', sortOrder = 'desc' } = {}) {
+  async allStudents({ departmentId = '', yearLevel = '', gender = '', search = '', sortBy = 'registrationDate', sortOrder = 'desc' } = {}) {
     const pageSize = 200;
     let page = 1;
     let total = Infinity;
@@ -406,7 +411,7 @@ export const api = {
     const seenIds = new Set();
 
     while (students.length < total && page <= Math.ceil(total)) {
-      const result = await api.students({ departmentId, yearLevel, search, sortBy, sortOrder, page, pageSize });
+      const result = await api.students({ departmentId, yearLevel, gender, search, sortBy, sortOrder, page, pageSize });
       if (result.items.length === 0) break;
       const newItems = result.items.filter((student) => {
         if (student.id == null || seenIds.has(String(student.id))) return false;

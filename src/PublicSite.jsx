@@ -1,8 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   GraduationCap,
   Leaf,
@@ -44,30 +46,111 @@ const HOME_CAROUSEL_IMAGES = [
 
 function HomeImageCarousel() {
   const { t } = useTranslation();
-  const [touching, setTouching] = useState(false);
+  const carouselRef = useRef(null);
+  const activeIndexRef = useRef(0);
+  const scrollEndTimeoutRef = useRef(null);
+  const programmaticScrollTimeoutRef = useRef(null);
+  const programmaticScrollRef = useRef(false);
+  const moveBy = useCallback((direction) => {
+    const carousel = carouselRef.current;
+    if (!carousel) return;
+    const slides = [...carousel.querySelectorAll('.home-carousel-slide')];
+    if (!slides.length) return;
+
+    const currentIndex = activeIndexRef.current;
+    const nextIndex = (currentIndex + direction + slides.length) % slides.length;
+    const target = slides[nextIndex];
+    const isWrapping = (direction > 0 && nextIndex === 0)
+      || (direction < 0 && nextIndex === slides.length - 1);
+    activeIndexRef.current = nextIndex;
+    programmaticScrollRef.current = true;
+    window.clearTimeout(programmaticScrollTimeoutRef.current);
+    programmaticScrollTimeoutRef.current = window.setTimeout(() => {
+      programmaticScrollRef.current = false;
+    }, 1000);
+
+    if (isWrapping) {
+      carousel.scrollLeft = target.offsetLeft;
+    } else {
+      carousel.scrollTo({ left: target.offsetLeft, behavior: 'smooth' });
+    }
+  }, []);
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => moveBy(1), 5000);
+    return () => {
+      window.clearInterval(intervalId);
+      window.clearTimeout(scrollEndTimeoutRef.current);
+      window.clearTimeout(programmaticScrollTimeoutRef.current);
+    };
+  }, [moveBy]);
+
+  const handleCarouselScroll = useCallback(() => {
+    window.clearTimeout(scrollEndTimeoutRef.current);
+    scrollEndTimeoutRef.current = window.setTimeout(() => {
+      const carousel = carouselRef.current;
+      if (!carousel) return;
+      if (programmaticScrollRef.current) {
+        programmaticScrollRef.current = false;
+        window.clearTimeout(programmaticScrollTimeoutRef.current);
+        return;
+      }
+
+      const slides = [...carousel.querySelectorAll('.home-carousel-slide')];
+      if (!slides.length) return;
+      const maxScrollLeft = carousel.scrollWidth - carousel.clientWidth;
+      if (maxScrollLeft > 0 && carousel.scrollLeft >= maxScrollLeft - 2) {
+        activeIndexRef.current = slides.length - 1;
+        return;
+      }
+
+      activeIndexRef.current = slides.reduce((closestIndex, slide, index) => {
+        const closestSlide = slides[closestIndex];
+        const closestDistance = Math.abs(closestSlide.offsetLeft - carousel.scrollLeft);
+        const distance = Math.abs(slide.offsetLeft - carousel.scrollLeft);
+        return distance < closestDistance ? index : closestIndex;
+      }, 0);
+    }, 120);
+  }, []);
+
   return (
-    <div
-      className={`home-carousel${touching ? ' home-carousel-touching' : ''}`}
-      role="region"
-      aria-label={t('Campus and community images')}
-      tabIndex={0}
-      onTouchStart={() => setTouching(true)}
-      onTouchEnd={() => setTouching(false)}
-      onTouchCancel={() => setTouching(false)}
-    >
-      <div className="home-carousel-track">
-        <div className="home-carousel-group">
+    <>
+      <div className="home-carousel-frame">
+        <div
+          className="home-carousel"
+          ref={carouselRef}
+          onScroll={handleCarouselScroll}
+          role="region"
+          aria-label={t('Campus and community images')}
+          aria-roledescription={t('carousel')}
+        >
           {HOME_CAROUSEL_IMAGES.map(({ src, alt }) => (
-            <img key={src} src={src} alt={t(alt)} />
+            <div className="home-carousel-slide" key={src}>
+              <img className="home-carousel-image" src={src} alt={t(alt)} />
+            </div>
           ))}
         </div>
-        <div className="home-carousel-group" aria-hidden="true">
-          {HOME_CAROUSEL_IMAGES.map(({ src }) => (
-            <img key={src} src={src} alt="" />
-          ))}
-        </div>
+        <button
+          className="home-carousel-arrow home-carousel-previous"
+          type="button"
+          aria-label={t('Previous image')}
+          onClick={() => moveBy(-1)}
+        >
+          <ChevronLeft aria-hidden="true" />
+        </button>
+        <button
+          className="home-carousel-arrow home-carousel-next"
+          type="button"
+          aria-label={t('Next image')}
+          onClick={() => moveBy(1)}
+        >
+          <ChevronRight aria-hidden="true" />
+        </button>
       </div>
-    </div>
+      <div className="home-carousel-title">
+        <h1 className="home-welcome-animated">Welcome to <span>Mekdela Amba Campus Gubae</span></h1>
+      </div>
+    </>
   );
 }
 
@@ -177,9 +260,6 @@ function HomePage() {
     <>
       <section className="public-hero">
         <div className="public-hero-inner">
-          <div className="public-hero-copy">
-            <h1>{t('Welcome to')} <span>Mekdela Amba Campus Gubae</span></h1>
-          </div>
           <HomeImageCarousel />
         </div>
       </section>
@@ -284,13 +364,18 @@ function ContactPage() {
     const form = event.currentTarget;
     const data = new FormData(form);
     const fullName = String(data.get('fullName') || '');
+    const mobilePhone = String(data.get('mobilePhone') || '');
     const email = String(data.get('email') || '');
     const message = String(data.get('message') || '');
     const emailInput = form.elements.namedItem('email');
     const localErrors = {};
 
-    if (!fullName.trim()) localErrors.fullName = 'Enter your full name.';
-    else if (fullName.trim().length > 120) localErrors.fullName = 'Full name must be 120 characters or fewer.';
+    if (!/^[\p{L}\p{M} ]{2,}$/u.test(fullName.trim())) {
+      localErrors.fullName = 'Enter your name using letters only.';
+    } else if (fullName.trim().length > 120) localErrors.fullName = 'Full name must be 120 characters or fewer.';
+    if (!/^0[79][0-9]{8}$/.test(mobilePhone)) {
+      localErrors.mobilePhone = 'Enter 10 digits starting with 09 or 07.';
+    }
 
     if (!email.trim()) localErrors.email = 'Enter your email address.';
     else if (email.trim().length > 254) localErrors.email = 'Email address must be 254 characters or fewer.';
@@ -312,6 +397,7 @@ function ContactPage() {
     try {
       const result = await api.submitContactMessage({
         fullName,
+        mobilePhone,
         email,
         message,
         website: String(data.get('contactVerification') || ''),
@@ -345,8 +431,19 @@ function ContactPage() {
               <label className="contact-honeypot" aria-hidden="true">{t('Leave this field empty')}<input name="contactVerification" tabIndex="-1" autoComplete="off" /></label>
               <label>
                 {t('Full Name')}
-                <input name="fullName" autoComplete="name" maxLength="120" required aria-invalid={Boolean(fieldError('fullName'))} onChange={() => clearFieldError('fullName')} />
+                <input name="fullName" autoComplete="name" maxLength="120" required aria-invalid={Boolean(fieldError('fullName'))} onChange={(event) => {
+                  event.target.value = event.target.value.replace(/[^\p{L}\p{M} ]/gu, '');
+                  clearFieldError('fullName');
+                }} />
                 {fieldError('fullName') && <small className="contact-field-error">{t(fieldError('fullName'))}</small>}
+              </label>
+              <label>
+                {t('Mobile Phone')}
+                <input name="mobilePhone" type="tel" inputMode="numeric" autoComplete="tel" maxLength="10" required aria-invalid={Boolean(fieldError('mobilePhone'))} onChange={(event) => {
+                  event.target.value = event.target.value.replace(/[^0-9]/g, '').slice(0, 10);
+                  clearFieldError('mobilePhone');
+                }} />
+                {fieldError('mobilePhone') && <small className="contact-field-error">{t(fieldError('mobilePhone'))}</small>}
               </label>
               <label>
                 {t('Email Address')}

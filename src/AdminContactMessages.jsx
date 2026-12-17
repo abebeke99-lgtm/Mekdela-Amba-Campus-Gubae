@@ -67,6 +67,7 @@ export default function AdminContactMessages() {
               <span className="admin-recent-avatar"><Mail size={16} /></span>
               <span className="admin-recent-details">
                 <strong>{item.fullName}</strong>
+                {item.mobilePhone && <a href={`tel:${item.mobilePhone}`}>{t('Mobile Phone')}: {item.mobilePhone}</a>}
                 <a href={`mailto:${item.email}`}>{item.email}</a>
                 <span className="admin-contact-body">{item.message}</span>
               </span>

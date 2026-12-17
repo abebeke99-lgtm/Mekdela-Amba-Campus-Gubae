@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
   BarChart3,
@@ -11,10 +10,11 @@ import {
   ChevronDown,
   Eye,
   FileText,
+  FileSpreadsheet,
   GraduationCap,
+  Image,
   LayoutDashboard,
   LogOut,
-  Mail,
   Menu,
   Pencil,
   Search,
@@ -28,14 +28,18 @@ import {
   X,
 } from 'lucide-react';
 import { api } from './services/api.js';
-import { downloadStudentReport, downloadStudentsDocx } from './utils/downloads.js';
+import {
+  exportStudentsToExcel,
+  exportStudentsToSvg,
+  exportStudentsToWord,
+} from './utils/downloads.js';
 import AdminUserManagement from './AdminUserManagement.jsx';
-import AdminContactMessages from './AdminContactMessages.jsx';
 import AdminSettings from './AdminSettings.jsx';
 import PasswordField from './components/PasswordField.jsx';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import { notifyDepartmentsUpdated } from './services/departmentEvents.js';
 import { passwordLengthError } from './utils/passwordValidation.js';
+import { GENDER_OPTIONS, genderLabel } from './utils/studentFields.js';
 import './admin.css';
 
 const PAGE_SIZE = 5;
@@ -45,7 +49,6 @@ const DEPARTMENT_REQUIRED_YEAR_LEVELS = YEAR_LEVELS.slice(2);
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: LayoutDashboard },
   { label: 'Department Management', icon: Building2 },
-  { label: 'Contact Messages', icon: Mail },
   { label: 'User Management', icon: Users },
   { label: 'Student Information', icon: GraduationCap },
   { label: 'Settings', icon: Settings },
@@ -110,11 +113,8 @@ function validateStudentFields(values, includeCreateFields = false) {
     if (!value) errors[field] = `${label} is required.`;
     else if (value.length > 100) errors[field] = `${label} must be 100 characters or fewer.`;
   }
+  if (!GENDER_OPTIONS.some((option) => option.value === values.gender)) errors.gender = 'Please select M or F.';
   if (includeCreateFields) {
-    const ageValue = String(values.age ?? '').trim();
-    const parsedAge = Number(ageValue);
-    if (!ageValue) errors.age = 'Age is required.';
-    else if (!Number.isInteger(parsedAge) || parsedAge < 15 || parsedAge > 80) errors.age = 'Age must be a whole number from 15 to 80.';
     if (!YEAR_LEVELS.includes(values.yearLevel)) errors.yearLevel = 'Select a year level.';
     const passwordError = passwordLengthError(String(values.password || ''));
     if (passwordError) errors.password = passwordError;
@@ -141,6 +141,7 @@ export default function AdminDashboard() {
   const [regions, setRegions] = useState([]);
   const [departmentId, setDepartmentId] = useState('');
   const [yearLevelFilter, setYearLevelFilter] = useState('');
+  const [genderFilter, setGenderFilter] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [studentSortBy, setStudentSortBy] = useState('registrationDate');
@@ -299,6 +300,7 @@ export default function AdminDashboard() {
       api.students({
         departmentId,
         yearLevel: yearLevelFilter,
+        gender: genderFilter,
         search,
         page,
         pageSize: PAGE_SIZE,
@@ -320,7 +322,7 @@ export default function AdminDashboard() {
         .finally(() => { if (!controller.signal.aborted) setLoadingStudents(false); });
     }, 160);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [session.status, activePage, departmentId, yearLevelFilter, search, page, studentSortBy, studentSortOrder, refreshKey]);
+  }, [session.status, activePage, departmentId, yearLevelFilter, genderFilter, search, page, studentSortBy, studentSortOrder, refreshKey]);
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const selectedDepartment = useMemo(
@@ -359,18 +361,32 @@ export default function AdminDashboard() {
       const records = await api.allStudents({
         departmentId,
         yearLevel: yearLevelFilter,
+        gender: genderFilter,
         search,
         sortBy: studentSortBy,
         sortOrder: studentSortOrder,
       });
       if (!records.length) {
-        setNotice({ type: 'info', text: 'There are no student records to include in this download.' });
-      } else if (kind === 'word') {
-        await downloadStudentsDocx(records, selectedDepartment);
-        setNotice({ type: 'success', text: '{count} student records exported to Word.', values: { count: records.length } });
+        setNotice({ type: 'info', text: 'There are no student records to export.' });
       } else {
-        downloadStudentReport(records, selectedDepartment);
-        setNotice({ type: 'success', text: 'Student report downloaded.' });
+        const exportActions = {
+          word: {
+            run: exportStudentsToWord,
+            message: '{count} student records exported to Word.',
+          },
+          svg: {
+            run: exportStudentsToSvg,
+            message: 'Student chart exported to SVG.',
+          },
+          excel: {
+            run: exportStudentsToExcel,
+            message: '{count} student records exported to Excel.',
+          },
+        };
+        const action = exportActions[kind];
+        if (!action) throw new Error('Unsupported export format.');
+        await action.run(records, selectedDepartment);
+        setNotice({ type: 'success', text: action.message, values: { count: records.length } });
       }
     } catch (error) {
       reportError(error);
@@ -392,6 +408,7 @@ export default function AdminDashboard() {
         firstName: values.firstName.trim(),
         lastName: values.lastName.trim(),
         phoneNumber: values.phoneNumber.trim(),
+        gender: values.gender,
         departmentId: values.departmentId || null,
         regionName: values.regionName.trim(),
         zoneName: values.zoneName.trim(),
@@ -423,7 +440,7 @@ export default function AdminDashboard() {
         lastName: values.lastName.trim(),
         phoneNumber: values.phoneNumber.trim(),
         departmentId: values.departmentId || null,
-        age: Number(values.age),
+        gender: values.gender,
         yearLevel: values.yearLevel,
         regionName: values.regionName.trim(),
         zoneName: values.zoneName.trim(),
@@ -535,7 +552,11 @@ export default function AdminDashboard() {
           {!noticeDisplayedInline && <AppNotice notice={notice} onDismiss={() => setNotice(null)} />}
           {!dashboard && <div className="admin-workspace table-only">
             <section className="admin-table-section">
-              <div className="admin-toolbar"><label className="admin-search"><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={t('Search students...')} aria-label={t('Search student records')} /></label><label className="admin-department-filter"><span>{t('Department')}</span><Select value={departmentId} onChange={(value) => { setDepartmentId(value); setPage(1); }} items={departments} placeholder="All Departments" disabled={loadingDepartments} includeAll allowInactive /></label><label className="admin-year-level-filter"><span>{t('Year Level')}</span><select value={yearLevelFilter} onChange={(event) => { setYearLevelFilter(event.target.value); setPage(1); }} aria-label={t('Filter by year level')}><option value="">{t('All Year Levels')}</option>{YEAR_LEVELS.map((level) => <option key={level} value={level}>{t(level)}</option>)}</select></label><div className="admin-download-actions"><button className="admin-word-button" onClick={() => exportRecords('word')} disabled={Boolean(exporting)}><FileText size={16} />{exporting === 'word' ? t('Preparing...') : t('Export to Word')}</button><button className="admin-report-button" onClick={() => exportRecords('report')} disabled={Boolean(exporting)}><ArrowDownToLine size={16} />{exporting === 'report' ? t('Preparing...') : t('Download Report')}</button></div><span className="admin-date"><CalendarDays size={15} />{t('Today')}: {today}</span></div>
+              <div className="admin-toolbar"><label className="admin-search"><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={t('Search students by name, phone, or gender')} aria-label={t('Search student records')} /></label><label className="admin-department-filter"><span>{t('Department')}</span><Select value={departmentId} onChange={(value) => { setDepartmentId(value); setPage(1); }} items={departments} placeholder="All Departments" disabled={loadingDepartments} includeAll allowInactive /></label><label className="admin-year-level-filter"><span>{t('Year Level')}</span><select value={yearLevelFilter} onChange={(event) => { setYearLevelFilter(event.target.value); setPage(1); }} aria-label={t('Filter by year level')}><option value="">{t('All Year Levels')}</option>{YEAR_LEVELS.map((level) => <option key={level} value={level}>{t(level)}</option>)}</select></label><label className="admin-year-level-filter"><span>{t('Gender')}</span><select value={genderFilter} onChange={(event) => { setGenderFilter(event.target.value); setPage(1); }} aria-label={t('Filter by gender')}><option value="">{t('All Genders')}</option>{GENDER_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{t(label)}</option>)}</select></label><div className="admin-export-actions">
+                <button className="admin-export-button admin-export-word" type="button" onClick={() => exportRecords('word')} disabled={Boolean(exporting)}><FileText size={16} />{exporting === 'word' ? t('Preparing...') : t('Export to Word (.docx)')}</button>
+                <button className="admin-export-button admin-export-svg" type="button" onClick={() => exportRecords('svg')} disabled={Boolean(exporting)}><Image size={16} />{exporting === 'svg' ? t('Preparing...') : t('Export to SVG (.svg)')}</button>
+                <button className="admin-export-button admin-export-excel" type="button" onClick={() => exportRecords('excel')} disabled={Boolean(exporting)}><FileSpreadsheet size={16} />{exporting === 'excel' ? t('Preparing...') : t('Export to Excel (.xlsx)')}</button>
+              </div><span className="admin-date"><CalendarDays size={15} />{t('Today')}: {today}</span></div>
               {studentsError && <div className="admin-student-data-error" role="alert"><span>{t(studentsError)}</span><button className="admin-secondary" type="button" onClick={() => setRefreshKey((key) => key + 1)}>{t('Retry')}</button></div>}
               {loadingStudents && students.length > 0 && <p className="admin-student-loading" role="status"><span className="admin-spinner small" />{t('Loading student records…')}</p>}
               <div className="admin-table-scroll"><table className="admin-student-table"><thead><tr>
@@ -544,7 +565,7 @@ export default function AdminDashboard() {
                   ['First Name', 'firstName'],
                   ['Last Name', 'lastName'],
                   ['Phone Number', 'phoneNumber'],
-                  ['Age', null],
+                  ['Gender', 'gender'],
                   ['Year Level', null],
                   ['Department', 'department'],
                   ['Region', null],
@@ -571,7 +592,7 @@ export default function AdminDashboard() {
                     <td className="admin-student-name">{student.firstName || t('Not provided')}</td>
                     <td>{student.lastName || t('Not provided')}</td>
                     <td>{student.phoneNumber || t('Not provided')}</td>
-                    <td>{student.age ?? t('Not provided')}</td>
+                    <td>{t(genderLabel(student.gender))}</td>
                     <td>{student.yearLevel ? t(student.yearLevel) : t('Not provided')}</td>
                     <td>{departmentName(student) || t('Not provided')}</td>
                     <td>{studentField(student, 'region') || t('Not provided')}</td>
@@ -623,11 +644,6 @@ export default function AdminDashboard() {
           onDataChanged={() => setRefreshKey((key) => key + 1)}
         />}
 
-        {activePage === 'Contact Messages' && <div className="admin-page-content">
-          <AdminContactMessages />
-          <footer className="admin-system-footer"><span className={`connection-dot ${connection}`} /><span>{t('System Status')}: {t(connection === 'connected' ? 'API connected' : connection === 'issue' ? 'Connection issue' : 'Checking...')}</span><span className="admin-session-status"><ShieldCheck size={17} />{t('Administrator session secured')}</span></footer>
-        </div>}
-
         {activePage === 'Settings' && <AdminSettings
           onUserUpdated={(updatedUser) => setSession((current) => ({
             ...current,
@@ -649,10 +665,16 @@ function DashboardAnalytics({ analytics, loading, error, onRetry }) {
   const { t, language } = useTranslation();
   const departmentStatistics = analytics?.departmentStatistics || [];
   const regionStatistics = analytics?.regionStatistics || [];
+  const genderStatistics = (analytics?.genderStatistics || []).map((item) => ({
+    id: item.gender || 'not-provided',
+    name: t(genderLabel(item.gender)),
+    studentCount: item.studentCount,
+  }));
   const recentRegistrations = analytics?.recentRegistrations || [];
   const registrationTrends = analytics?.registrationTrends || [];
   const maxDepartmentCount = Math.max(1, ...departmentStatistics.map((item) => item.studentCount));
   const maxRegionCount = Math.max(1, ...regionStatistics.map((item) => item.studentCount));
+  const maxGenderCount = Math.max(1, ...genderStatistics.map((item) => item.studentCount));
   const maxTrendCount = Math.max(0, ...registrationTrends.map((item) => item.registrations));
 
   function renderDistribution(items, maxCount) {
@@ -675,6 +697,9 @@ function DashboardAnalytics({ analytics, loading, error, onRetry }) {
       </AnalyticsPanel>
       <AnalyticsPanel title="Region Statistics" subtitle="Registered students by region">
         {renderDistribution(regionStatistics, maxRegionCount)}
+      </AnalyticsPanel>
+      <AnalyticsPanel title="Gender Statistics" subtitle="Student records by gender">
+        {renderDistribution(genderStatistics, maxGenderCount)}
       </AnalyticsPanel>
       <AnalyticsPanel title="Registration Trends" subtitle="Monthly registrations over the past 12 months">
         {loading
@@ -699,7 +724,7 @@ function DashboardAnalytics({ analytics, loading, error, onRetry }) {
             ? <ul className="admin-recent-list">{recentRegistrations.map((student) => (
               <li key={student.id}>
                 <span className="admin-recent-avatar"><GraduationCap size={16} /></span>
-                <span className="admin-recent-details"><strong>{student.firstName} {student.lastName}</strong><small>{student.departmentName} · {t(student.registrationStatus)}</small></span>
+                <span className="admin-recent-details"><strong>{student.firstName} {student.lastName}</strong><small>{t('Gender')}: {t(genderLabel(student.gender))} · {student.departmentName} · {t(student.registrationStatus)}</small></span>
                 <time dateTime={student.registeredAt}>{new Intl.DateTimeFormat(language === 'am' ? 'am-ET' : 'en-US').format(new Date(student.registeredAt))}</time>
               </li>
             ))}</ul>
@@ -970,7 +995,7 @@ function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, o
     firstName: student.firstName || '',
     lastName: student.lastName || '',
     phoneNumber: student.phoneNumber || '',
-    age: student.age == null ? '' : String(student.age),
+    gender: student.gender || '',
     yearLevel: student.yearLevel || '',
     departmentId: String(student.departmentId || student.department?.id || ''),
     regionName: student.regionName || student.region?.name || '',
@@ -1090,7 +1115,7 @@ function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, o
           : <div className="admin-detail-grid">
             <Detail label="First Name" value={student.firstName} />
             <Detail label="Last Name" value={student.lastName} />
-            <Detail label="Age" value={student.age} />
+            <Detail label="Gender" value={t(genderLabel(student.gender))} />
             <Detail label="Phone Number" value={student.phoneNumber} />
             <Detail label="Year Level" value={student.yearLevel ? t(student.yearLevel) : ''} />
             <Detail label="Department" value={departmentName(student)} />
@@ -1104,7 +1129,18 @@ function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, o
       <label>{t('First Name')}<input value={values.firstName} onChange={(event) => update('firstName', event.target.value)} maxLength="80" required />{fieldErrors.firstName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.firstName)}</small>}</label>
       <label>{t('Last Name')}<input value={values.lastName} onChange={(event) => update('lastName', event.target.value)} maxLength="80" required />{fieldErrors.lastName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.lastName)}</small>}</label>
       <label>{t('Phone Number')}<input value={values.phoneNumber} onChange={(event) => update('phoneNumber', event.target.value)} type="tel" maxLength="30" required />{fieldErrors.phoneNumber && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.phoneNumber)}</small>}</label>
-      {type === 'create' && <label>{t('Age')}<input type="number" min="15" max="80" step="1" value={values.age} onChange={(event) => update('age', event.target.value)} aria-invalid={Boolean(fieldErrors.age)} required />{fieldErrors.age && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.age)}</small>}</label>}
+      <fieldset className="admin-gender-field" aria-invalid={Boolean(fieldErrors.gender)} aria-describedby={fieldErrors.gender ? 'admin-edit-gender-error' : undefined}>
+        <legend>{t('Gender')}</legend>
+        <div className="admin-gender-options">
+          {GENDER_OPTIONS.map(({ value }) => (
+            <label key={value}>
+              <input type="radio" name="gender" value={value} checked={values.gender === value} required onChange={(event) => update('gender', event.target.value)} />
+              {value}
+            </label>
+          ))}
+        </div>
+        {fieldErrors.gender && <small id="admin-edit-gender-error" className="admin-edit-field-error" role="alert">{t(fieldErrors.gender)}</small>}
+      </fieldset>
       {type === 'create' && <label>{t('Year Level')}<select value={values.yearLevel} onChange={(event) => update('yearLevel', event.target.value)} aria-invalid={Boolean(fieldErrors.yearLevel)} required><option value="">{t('Select Year Level')}</option>{YEAR_LEVELS.map((level) => <option key={level} value={level}>{t(level)}</option>)}</select>{fieldErrors.yearLevel && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.yearLevel)}</small>}</label>}
       <label>{t('Department')}<Select value={values.departmentId} onChange={(value) => update('departmentId', value)} items={departments} placeholder="Select Department" disabled={type === 'create' && departmentOptional} aria-invalid={Boolean(fieldErrors.departmentId)} />{fieldErrors.departmentId && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.departmentId)}</small>}</label>
       <label>{t('Region')}<input value={values.regionName} onChange={(event) => update('regionName', event.target.value)} onInvalid={showRequiredLocationError('regionName', 'Region')} maxLength="100" required aria-invalid={Boolean(fieldErrors.regionName)} />{fieldErrors.regionName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.regionName)}</small>}</label>

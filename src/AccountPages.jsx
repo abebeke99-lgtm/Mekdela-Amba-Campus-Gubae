@@ -5,10 +5,11 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import PasswordField from './components/PasswordField.jsx';
-import campusStudentsIllustration from './assets/campus-students.svg';
+import loginCrest from './assets/login-crest.png';
 import { api } from './services/api.js';
 import { subscribeToDepartmentUpdates } from './services/departmentEvents.js';
 import { passwordLengthError } from './utils/passwordValidation.js';
+import { GENDER_OPTIONS } from './utils/studentFields.js';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import './account-pages.css';
 
@@ -80,51 +81,48 @@ export function LoginPage() {
     <div className="account-layout">
       <main className="account-page account-page-login">
         <div className="account-login-layout">
-        <section className="account-card account-login-card" aria-labelledby="login-title">
-          <div className="account-heading">
-            <h1 id="login-title">{t('Sign in')}</h1>
-          </div>
-          {registered && (
-            <div className="account-notice account-notice-success" role="status">
-              <CheckCircle2 size={18} />
-              <span>{t('Registration complete. Sign in with your first name and password.')}</span>
+          <section className="account-card account-login-card" aria-labelledby="login-title">
+            <div className="account-heading">
+              <h1 id="login-title">{t('Sign in')}</h1>
             </div>
-          )}
-          {error && <div className="account-notice account-notice-error" role="alert">{t(error)}</div>}
-          <form className="account-form" onSubmit={submit}>
-            <label>
-              <span>{t('Username or First Name')}</span>
-              <input
-                autoComplete="username"
-                name="identifier"
-                value={identifier}
-                onChange={(event) => setIdentifier(event.target.value)}
-                required
-                maxLength={80}
-              />
-            </label>
-            <label>
-              <span>{t('Password')}</span>
-              <PasswordField
-                name="password"
-                label="Password"
-                autoComplete="current-password"
-                required
-              />
-            </label>
-            <button className="account-submit" type="submit" disabled={submitting}>
-              {submitting ? t('Signing in…') : t('Sign in')} <ArrowRight size={17} />
-            </button>
-          </form>
-          <p className="account-switch">{t('New student?')} <a href="/register">{t('Register here')}</a></p>
-          <a className="account-back-link" href="/"><ArrowLeft size={16} /> {t('Back to Home')}</a>
-        </section>
-        <div className="account-login-illustration">
-          <img
-            src={campusStudentsIllustration}
-            alt="Students standing together in front of a campus building."
-          />
-        </div>
+            {registered && (
+              <div className="account-notice account-notice-success" role="status">
+                <CheckCircle2 size={18} />
+                <span>{t('Registration complete. Sign in with your first name and password.')}</span>
+              </div>
+            )}
+            {error && <div className="account-notice account-notice-error" role="alert">{t(error)}</div>}
+            <form className="account-form" onSubmit={submit}>
+              <label>
+                <span>{t('Username or First Name')}</span>
+                <input
+                  autoComplete="username"
+                  name="identifier"
+                  value={identifier}
+                  onChange={(event) => setIdentifier(event.target.value)}
+                  required
+                  maxLength={80}
+                />
+              </label>
+              <label>
+                <span>{t('Password')}</span>
+                <PasswordField
+                  name="password"
+                  label="Password"
+                  autoComplete="current-password"
+                  required
+                />
+              </label>
+              <button className="account-submit" type="submit" disabled={submitting}>
+                {submitting ? t('Signing in…') : t('Sign in')} <ArrowRight size={17} />
+              </button>
+            </form>
+            <p className="account-switch">{t('New student?')} <a href="/register">{t('Register here')}</a></p>
+            <a className="account-back-link" href="/"><ArrowLeft size={16} /> {t('Back to Home')}</a>
+          </section>
+          <div className="account-login-crest">
+            <img src={loginCrest} alt="Gold Ethiopian Orthodox cross crest." />
+          </div>
         </div>
       </main>
     </div>
@@ -210,19 +208,20 @@ export function RegistrationPage() {
     const firstName = String(values.firstName || '').trim();
     const lastName = String(values.lastName || '').trim();
     const phoneNumber = String(values.phoneNumber || '').trim();
-    const phoneDigits = phoneNumber.replace(/\D/g, '');
-    const ageValue = String(values.age || '').trim();
-    const parsedAge = Number(ageValue);
+    const gender = String(values.gender || '');
     const departmentRequired = !['Remedial', '12th Grade'].includes(yearLevel);
     if (!firstName) nextErrors.firstName = 'First name is required.';
+    else if (!/^[\p{L}\p{M} ]+$/u.test(firstName)) {
+      nextErrors.firstName = 'Enter your name using letters only.';
+    }
     if (!lastName) nextErrors.lastName = 'Last name is required.';
-    if (!/^\+?[0-9().\-\s]{7,30}$/.test(phoneNumber) || phoneDigits.length < 7 || phoneDigits.length > 15) {
-      nextErrors.phoneNumber = 'Enter a phone number containing 7 to 15 digits.';
+    else if (!/^[\p{L}\p{M} ]+$/u.test(lastName)) {
+      nextErrors.lastName = 'Enter your name using letters only.';
     }
-    if (!ageValue) nextErrors.age = 'Age is required.';
-    else if (!Number.isInteger(parsedAge) || parsedAge < 15 || parsedAge > 80) {
-      nextErrors.age = 'Age must be a whole number from 15 to 80.';
+    if (!/^0[79][0-9]{8}$/.test(phoneNumber)) {
+      nextErrors.phoneNumber = 'Enter 10 digits starting with 09 or 07.';
     }
+    if (!GENDER_OPTIONS.some((option) => option.value === gender)) nextErrors.gender = 'Please select M or F.';
     if (!['Remedial', '12th Grade', '1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'].includes(yearLevel)) {
       nextErrors.yearLevel = 'Select a year level.';
     }
@@ -250,7 +249,7 @@ export function RegistrationPage() {
         firstName,
         lastName,
         phoneNumber,
-        age: parsedAge,
+        gender,
         yearLevel,
         departmentId: departmentRequired ? departmentId : null,
         regionName: String(values.regionName || '').trim(),
@@ -277,24 +276,40 @@ export function RegistrationPage() {
         <form className="account-form account-registration-form" onSubmit={submit} noValidate>
           <label>
             <span>{t('First Name')}</span>
-            <input name="firstName" autoComplete="given-name" maxLength={80} required aria-invalid={Boolean(fieldErrors.firstName)} onChange={() => setFieldErrors((current) => ({ ...current, firstName: undefined }))} />
+            <input name="firstName" autoComplete="given-name" maxLength={80} required aria-invalid={Boolean(fieldErrors.firstName)} onChange={(event) => {
+              event.target.value = event.target.value.replace(/[^\p{L}\p{M} ]/gu, '');
+              setFieldErrors((current) => ({ ...current, firstName: undefined }));
+            }} />
             {fieldErrors.firstName && <small className="account-field-error">{t(fieldErrors.firstName)}</small>}
           </label>
           <label>
             <span>{t('Last Name')}</span>
-            <input name="lastName" autoComplete="family-name" maxLength={80} required aria-invalid={Boolean(fieldErrors.lastName)} onChange={() => setFieldErrors((current) => ({ ...current, lastName: undefined }))} />
+            <input name="lastName" autoComplete="family-name" maxLength={80} required aria-invalid={Boolean(fieldErrors.lastName)} onChange={(event) => {
+              event.target.value = event.target.value.replace(/[^\p{L}\p{M} ]/gu, '');
+              setFieldErrors((current) => ({ ...current, lastName: undefined }));
+            }} />
             {fieldErrors.lastName && <small className="account-field-error">{t(fieldErrors.lastName)}</small>}
           </label>
           <label>
-            <span>{t('Phone Number')}</span>
-            <input name="phoneNumber" type="tel" autoComplete="tel" maxLength={30} required aria-invalid={Boolean(fieldErrors.phoneNumber)} onChange={() => setFieldErrors((current) => ({ ...current, phoneNumber: undefined }))} />
+            <span>{t('Mobile Phone')}</span>
+            <input name="phoneNumber" type="tel" inputMode="numeric" autoComplete="tel" maxLength={10} required aria-invalid={Boolean(fieldErrors.phoneNumber)} onChange={(event) => {
+              event.target.value = event.target.value.replace(/[^0-9]/g, '').slice(0, 10);
+              setFieldErrors((current) => ({ ...current, phoneNumber: undefined }));
+            }} />
             {fieldErrors.phoneNumber && <small className="account-field-error">{t(fieldErrors.phoneNumber)}</small>}
           </label>
-          <label>
-            <span>{t('Age')}</span>
-            <input name="age" type="number" min={15} max={80} step={1} required aria-invalid={Boolean(fieldErrors.age)} onChange={() => setFieldErrors((current) => ({ ...current, age: undefined }))} />
-            {fieldErrors.age && <small className="account-field-error">{t(fieldErrors.age)}</small>}
-          </label>
+          <fieldset className="account-gender-field" aria-invalid={Boolean(fieldErrors.gender)} aria-describedby={fieldErrors.gender ? 'registration-gender-error' : undefined}>
+            <legend>{t('Gender')}</legend>
+            <div className="account-gender-options">
+              {GENDER_OPTIONS.map(({ value }) => (
+                <label key={value}>
+                  <input type="radio" name="gender" value={value} required onChange={() => setFieldErrors((current) => ({ ...current, gender: undefined }))} />
+                  {value}
+                </label>
+              ))}
+            </div>
+            {fieldErrors.gender && <small id="registration-gender-error" className="account-field-error" role="alert">{t(fieldErrors.gender)}</small>}
+          </fieldset>
           <label>
             <span>{t('Year Level')}</span>
             <select name="yearLevel" value={yearLevel} required aria-invalid={Boolean(fieldErrors.yearLevel)} onChange={(event) => {

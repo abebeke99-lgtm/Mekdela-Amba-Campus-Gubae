@@ -17,6 +17,7 @@ import PasswordField from './components/PasswordField.jsx';
 import { api } from './services/api.js';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import { passwordLengthError } from './utils/passwordValidation.js';
+import { genderLabel } from './utils/studentFields.js';
 import './admin-user-management.css';
 
 const PAGE_SIZE = 10;
@@ -26,6 +27,7 @@ const SORTABLE_COLUMNS = [
   ['lastName', 'Last Name'],
   ['username', 'Username'],
   ['phoneNumber', 'Phone Number'],
+  ['gender', 'Gender'],
   ['department', 'Department'],
   ['role', 'Role'],
   ['status', 'Account Status'],
@@ -77,6 +79,7 @@ export default function AdminUserManagement({
   const [role, setRole] = useState('');
   const [status, setStatus] = useState('');
   const [departmentId, setDepartmentId] = useState('');
+  const [gender, setGender] = useState('');
   const [sortBy, setSortBy] = useState('registrationDate');
   const [sortOrder, setSortOrder] = useState('desc');
   const [retryKey, setRetryKey] = useState(0);
@@ -109,6 +112,7 @@ export default function AdminUserManagement({
           role,
           status,
           departmentId,
+          gender,
           sortBy,
           sortOrder,
           signal: controller.signal,
@@ -131,7 +135,7 @@ export default function AdminUserManagement({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [page, search, role, status, departmentId, sortBy, sortOrder, refreshKey, retryKey]);
+  }, [page, search, role, status, departmentId, gender, sortBy, sortOrder, refreshKey, retryKey]);
 
   function updateFilter(setter, value) {
     setter(value);
@@ -315,10 +319,11 @@ export default function AdminUserManagement({
           <span className="admin-total-badge">{total.toLocaleString()} {t('users')}</span>
         </header>
         <div className="admin-users-toolbar">
-          <label className="admin-users-search"><Search size={16} /><input value={search} onChange={(event) => updateFilter(setSearch, event.target.value)} placeholder={t('Search name, username, or phone')} aria-label={t('Search users')} /></label>
+          <label className="admin-users-search"><Search size={16} /><input value={search} onChange={(event) => updateFilter(setSearch, event.target.value)} placeholder={t('Search name, username, phone, or gender')} aria-label={t('Search users')} /></label>
           <label><span>{t('Role')}</span><select value={role} onChange={(event) => updateFilter(setRole, event.target.value)}><option value="">{t('All roles')}</option><option value="admin">{t('Admin')}</option><option value="student">{t('Student')}</option></select></label>
           <label><span>{t('Status')}</span><select value={status} onChange={(event) => updateFilter(setStatus, event.target.value)}><option value="">{t('All statuses')}</option><option value="active">{t('Active')}</option><option value="inactive">{t('Inactive')}</option></select></label>
           <label><span>{t('Department')}</span><select value={departmentId} onChange={(event) => updateFilter(setDepartmentId, event.target.value)}><option value="">{t('All departments')}</option>{departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
+          <label><span>{t('Gender')}</span><select value={gender} onChange={(event) => updateFilter(setGender, event.target.value)}><option value="">{t('All Genders')}</option><option value="M">{t('Male')}</option><option value="F">{t('Female')}</option></select></label>
         </div>
 
         {error && <div className="admin-users-error" role="alert"><span>{t(error)}</span><button className="admin-secondary" type="button" onClick={() => setRetryKey((value) => value + 1)}><RotateCcw size={14} /> {t('Retry')}</button></div>}
@@ -332,8 +337,8 @@ export default function AdminUserManagement({
               </tr>
             </thead>
             <tbody>
-              {loading && users.length === 0 && <tr><td colSpan="9" className="admin-users-message"><span className="admin-spinner small" />{t('Loading users…')}</td></tr>}
-              {!loading && !error && users.length === 0 && <tr><td colSpan="9" className="admin-users-empty"><Users size={22} /><strong>{t('No users found')}</strong><span>{t('Try changing the search or filters.')}</span></td></tr>}
+              {loading && users.length === 0 && <tr><td colSpan="10" className="admin-users-message"><span className="admin-spinner small" />{t('Loading users…')}</td></tr>}
+              {!loading && !error && users.length === 0 && <tr><td colSpan="10" className="admin-users-empty"><Users size={22} /><strong>{t('No users found')}</strong><span>{t('Try changing the search or filters.')}</span></td></tr>}
               {users.map((user) => {
                 const key = `${user.role}:${user.id}`;
                 const busy = Boolean(pendingAction);
@@ -359,6 +364,7 @@ export default function AdminUserManagement({
                     <td><UserValue value={user.lastName} /></td>
                     <td><UserValue value={user.username} /></td>
                     <td><UserValue value={user.phoneNumber} /></td>
+                    <td><UserValue value={t(genderLabel(user.gender))} /></td>
                     <td><UserValue value={user.department} /></td>
                     <td><span className={`admin-user-role ${user.role}`}>{t(user.role === 'admin' ? 'Admin' : 'Student')}</span></td>
                     <td><span className={`admin-user-status ${user.isActive ? 'active' : 'inactive'}`}>{t(user.isActive ? 'Active' : 'Inactive')}</span></td>
@@ -425,7 +431,7 @@ function UserDetailsModal({ user, onClose }) {
       {isStudent ? <>
         <Detail label="First Name" value={user.firstName} />
         <Detail label="Last Name" value={user.lastName} />
-        <Detail label="Age" value={user.age} />
+        <Detail label="Gender" value={t(genderLabel(user.gender))} />
         <Detail label="Phone Number" value={user.phoneNumber} />
         <Detail label="Year Level" value={t(user.yearLevel)} />
         <Detail label="Department" value={user.department?.name || user.department} />
