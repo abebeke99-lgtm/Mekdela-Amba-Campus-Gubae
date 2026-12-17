@@ -24,3 +24,47 @@ test('the development API proxy uses VITE_API_BASE_URL', () => {
     else process.env.VITE_API_BASE_URL = previous;
   }
 });
+
+test('the development API proxy returns JSON 502 and logs the upstream error', () => {
+  const config = viteConfig({ command: 'serve', mode: 'development' });
+  let onError;
+  config.server.proxy['/api'].configure({
+    on(event, handler) {
+      assert.equal(event, 'error');
+      onError = handler;
+    },
+  });
+
+  const response = {
+    headersSent: false,
+    writeHead(status, headers) {
+      this.status = status;
+      this.headers = headers;
+      this.headersSent = true;
+    },
+    end(body) {
+      this.body = body;
+    },
+  };
+  const logs = [];
+  const originalError = console.error;
+  console.error = (...args) => logs.push(args);
+  try {
+    onError(
+      Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:4000'), { code: 'ECONNREFUSED' }),
+      { method: 'GET', url: '/api/system/status' },
+      response,
+    );
+  } finally {
+    console.error = originalError;
+  }
+
+  assert.equal(response.status, 502);
+  assert.equal(response.headers['Content-Type'], 'application/json; charset=utf-8');
+  assert.deepEqual(JSON.parse(response.body), {
+    error: 'API backend unavailable',
+    message: 'The API backend is unavailable. Start it and verify the configured proxy port.',
+  });
+  assert.equal(logs[0][1].code, 'ECONNREFUSED');
+  assert.match(logs[0][1].message, /ECONNREFUSED/);
+});

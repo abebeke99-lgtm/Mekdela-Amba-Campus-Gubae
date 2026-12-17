@@ -56,7 +56,15 @@ export function databaseError(error) {
 export function errorHandler(error, _request, response, _next) {
   const mapped = databaseError(error);
   const status = Number.isInteger(mapped.status) ? mapped.status : 500;
-  if (status >= 500) console.error('Request failed.', { status, code: mapped.code || 'INTERNAL_ERROR' });
+  if (status >= 500) {
+    console.error('Request failed.', {
+      status,
+      code: error?.code || mapped.code || 'INTERNAL_ERROR',
+      name: error?.name || 'Error',
+      message: error?.message || 'Unknown server error.',
+      stack: error?.stack,
+    });
+  }
 
   response.status(status).json({
     error: status === 500 ? 'An unexpected server error occurred.' : mapped.message,

@@ -2,7 +2,7 @@ import 'dotenv/config';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import request from 'supertest';
-import { databaseError } from '../server/errors.js';
+import { databaseError, errorHandler } from '../server/errors.js';
 
 if (!process.env.SESSION_SECRET) {
   process.env.SESSION_SECRET = 'test-only-session-secret-at-least-32-bytes';
@@ -61,4 +61,34 @@ test('database connectivity failures become safe service-unavailable errors', ()
   assert.equal(mapped.status, 503);
   assert.equal(mapped.message, 'The database is temporarily unavailable.');
   assert.equal(mapped.message.includes('connection details'), false);
+});
+
+test('unexpected API errors are logged for diagnosis but returned as generic JSON', () => {
+  const logs = [];
+  const originalError = console.error;
+  const response = {
+    status(status) {
+      this.statusCode = status;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  };
+  const error = new Error('database connection diagnostics');
+  console.error = (...args) => logs.push(args);
+  try {
+    errorHandler(error, {}, response, () => {});
+  } finally {
+    console.error = originalError;
+  }
+
+  assert.equal(response.statusCode, 500);
+  assert.deepEqual(response.body, {
+    error: 'An unexpected server error occurred.',
+    message: 'An unexpected server error occurred.',
+  });
+  assert.equal(logs[0][1].message, error.message);
+  assert.equal(logs[0][1].stack, error.stack);
 });
