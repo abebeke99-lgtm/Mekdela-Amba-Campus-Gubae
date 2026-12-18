@@ -1,17 +1,20 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../services/api.js';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
 
 const SystemStatusContext = createContext(null);
+const FOCUS_REFRESH_COOLDOWN_MS = 30_000;
 
 export function SystemStatusProvider({ children }) {
   const [status, setStatus] = useState({ isOpen: true, closedMessage: '', loading: true, error: '' });
   const inFlightRef = useRef(null);
+  const lastRequestAtRef = useRef(0);
   const refresh = useCallback(async (signal) => {
     if (inFlightRef.current && !inFlightRef.current.signal?.aborted) {
       return inFlightRef.current.promise;
     }
 
+    lastRequestAtRef.current = Date.now();
     const request = { signal, promise: null };
     setStatus((current) => ({ ...current, loading: true }));
     request.promise = (async () => {
@@ -39,7 +42,10 @@ export function SystemStatusProvider({ children }) {
   useEffect(() => {
     const controller = new AbortController();
     refresh(controller.signal);
-    const refreshOnFocus = () => refresh();
+    const refreshOnFocus = () => {
+      if (Date.now() - lastRequestAtRef.current < FOCUS_REFRESH_COOLDOWN_MS) return;
+      refresh();
+    };
     window.addEventListener('focus', refreshOnFocus);
     return () => {
       controller.abort();

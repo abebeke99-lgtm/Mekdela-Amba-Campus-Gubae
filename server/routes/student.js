@@ -21,6 +21,7 @@ const studentPasswordLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
+  keyGenerator: (request) => request.auth.userId,
   message: {
     error: 'Too many password attempts. Try again later.',
     message: 'Too many password attempts. Try again later.',
@@ -151,30 +152,10 @@ router.patch('/students/me/name', requireStudent, async (request, response) => {
   const studentId = request.auth.userId;
   const student = await transaction(async (client) => {
     const current = await client.query(
-      'SELECT first_name FROM students WHERE id = $1 FOR UPDATE',
+      'SELECT id FROM students WHERE id = $1 FOR UPDATE',
       [studentId],
     );
     if (!current.rowCount) throw new HttpError(404, 'Student information not found.');
-
-    const currentFirstName = current.rows[0].first_name.trim().toLowerCase();
-    const nextFirstName = input.firstName.toLowerCase();
-    if (currentFirstName !== nextFirstName) {
-      const duplicate = await client.query(
-        `SELECT 1
-         FROM students
-        WHERE id <> $1 AND is_active = true
-          AND lower(btrim(first_name)) = lower($2)
-         LIMIT 1`,
-        [studentId, input.firstName],
-      );
-      if (duplicate.rowCount) {
-        throw new HttpError(409, 'This first name is already in use. Choose a different first name to avoid an ambiguous login.', {
-          fieldErrors: {
-            firstName: 'This first name is already in use. Choose a different first name to avoid an ambiguous login.',
-          },
-        });
-      }
-    }
 
     await client.query(
       `UPDATE students

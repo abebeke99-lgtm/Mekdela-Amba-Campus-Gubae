@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import PasswordInput from './components/PasswordField.jsx';
 import { api } from './services/api.js';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
@@ -22,7 +22,7 @@ function PasswordField({ label, name, value, visible, onChange, onToggle, autoCo
       label={label}
       autoComplete={autoComplete}
       value={value}
-      minLength={autoComplete === 'current-password' ? undefined : 12}
+      minLength={autoComplete === 'current-password' ? undefined : 8}
       onChange={(event) => onChange(event.target.value)}
       required
       shown={visible}
@@ -319,7 +319,7 @@ export default function AdminSettings({ onUserUpdated }) {
           <PasswordField label="Current Password" name="currentPassword" autoComplete="current-password" value={passwords.currentPassword} visible={Boolean(visiblePasswords.currentPassword)} onChange={(value) => updatePassword('currentPassword', value)} onToggle={() => setVisiblePasswords((current) => ({ ...current, currentPassword: !current.currentPassword }))} />
           <PasswordField label="New Password" name="newPassword" autoComplete="new-password" value={passwords.newPassword} visible={Boolean(visiblePasswords.newPassword)} onChange={(value) => updatePassword('newPassword', value)} onToggle={() => setVisiblePasswords((current) => ({ ...current, newPassword: !current.newPassword }))} />
           <PasswordField label="Confirm New Password" name="confirmPassword" autoComplete="new-password" value={passwords.confirmPassword} visible={Boolean(visiblePasswords.confirmPassword)} onChange={(value) => updatePassword('confirmPassword', value)} onToggle={() => setVisiblePasswords((current) => ({ ...current, confirmPassword: !current.confirmPassword }))} />
-          <small className="admin-settings-password-hint">{t('Use at least 12 characters and no more than 72 UTF-8 bytes. Other administrator sessions will be signed out.')}</small>
+          <small className="admin-settings-password-hint">{t('Use at least 8 characters and no more than 72 UTF-8 bytes. Other administrator sessions will be signed out.')}</small>
           <div className="admin-settings-actions">
             <button type="button" className="admin-secondary" onClick={cancelPassword} disabled={passwordSaving}>{t('Cancel')}</button>
             <button type="submit" className="admin-primary" disabled={passwordSaving}>{passwordSaving ? t('Updating…') : t('Update Password')}</button>

@@ -763,7 +763,7 @@ router.put('/admin/students/:id', requireAdmin, async (request, response) => {
     const locations = 'regionName' in input
       ? await resolveLocationNames(client, input)
       : { regionId: input.regionId, zoneId: input.zoneId, woredaId: input.woredaId };
-    const result = await client.query(
+    await client.query(
       `UPDATE students
        SET first_name = $1,
            middle_name = CASE WHEN $2::boolean THEN $3::text ELSE middle_name END,

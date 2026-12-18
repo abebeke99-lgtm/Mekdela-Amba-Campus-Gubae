@@ -86,6 +86,7 @@ export function errorHandler(error, _request, response, _next) {
   response.status(status).json({
     error: status === 500 ? 'An unexpected server error occurred.' : mapped.message,
     message: status === 500 ? 'An unexpected server error occurred.' : mapped.message,
+    ...(mapped.details?.errors ? { errors: mapped.details.errors } : {}),
     ...(mapped.details ? { details: mapped.details } : {}),
   });
 }

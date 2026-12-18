@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../services/api.js';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
 

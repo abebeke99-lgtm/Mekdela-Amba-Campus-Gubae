@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -21,7 +21,6 @@ import {
   Search,
   Settings,
   ShieldCheck,
-  SlidersHorizontal,
   Trash2,
   UserPlus,
   Users,
@@ -79,11 +78,6 @@ function studentField(student, key) {
 
 function departmentName(student) {
   return student?.department?.name || student?.departmentName || '';
-}
-
-function isRegistered(status) {
-  const value = String(status || '').toLowerCase().replaceAll('_', ' ');
-  return value.trim() === 'active' || (/\bregistered\b/.test(value) && !/\bnot registered\b|\bunregistered\b/.test(value));
 }
 
 function adminName(user) {
@@ -165,7 +159,6 @@ export default function AdminDashboard() {
   const [activePage, setActivePage] = useState('Dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [departments, setDepartments] = useState([]);
-  const [regions, setRegions] = useState([]);
   const [departmentId, setDepartmentId] = useState('');
   const [yearLevelFilter, setYearLevelFilter] = useState('');
   const [genderFilter, setGenderFilter] = useState('');
@@ -272,19 +265,6 @@ export default function AdminDashboard() {
       });
     return () => controller.abort();
   }, [session.status, departmentRefreshKey]);
-
-  useEffect(() => {
-    if (session.status !== 'authenticated') return undefined;
-    const controller = new AbortController();
-    api.regions(controller.signal)
-      .then((items) => {
-        if (!controller.signal.aborted) setRegions(items);
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted && error.name !== 'AbortError') reportError(error);
-      });
-    return () => controller.abort();
-  }, [session.status]);
 
   useEffect(() => {
     if (session.status !== 'authenticated') return undefined;
@@ -580,8 +560,6 @@ export default function AdminDashboard() {
   const totalStudents = statistics?.totalStudents ?? statistics?.total ?? '-';
   const newStudents = statistics?.newStudents ?? statistics?.newRegistrations ?? '-';
   const totalDepartments = statistics?.totalDepartments ?? departments.length;
-  const activeDepartmentCount = statistics?.activeDepartments ?? departments.filter((item) => item.isActive).length;
-  const inactiveDepartmentCount = statistics?.inactiveDepartments ?? departments.filter((item) => !item.isActive).length;
   const registrationRate = statistics?.registrationRate;
   const firstVisiblePage = Math.max(1, Math.min(page - 2, pageCount - 4));
   const visiblePages = Array.from({ length: Math.min(pageCount, 5) }, (_, index) => firstVisiblePage + index);
@@ -615,7 +593,7 @@ export default function AdminDashboard() {
           {!noticeDisplayedInline && <AppNotice notice={notice} onDismiss={() => setNotice(null)} />}
           {!dashboard && <div className="admin-workspace table-only">
             <section className="admin-table-section">
-              <div className="admin-toolbar"><label className="admin-search"><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={t('Search students by name, email, phone, or gender')} aria-label={t('Search student records')} /></label><label className="admin-department-filter"><span>{t('Department')}</span><Select value={departmentId} onChange={(value) => { setDepartmentId(value); setPage(1); }} items={departments} placeholder="All Departments" disabled={loadingDepartments} includeAll allowInactive /></label><label className="admin-year-level-filter"><span>{t('Year Level')}</span><select value={yearLevelFilter} onChange={(event) => { setYearLevelFilter(event.target.value); setPage(1); }} aria-label={t('Filter by year level')}><option value="">{t('All Year Levels')}</option>{YEAR_LEVELS.map((level) => <option key={level} value={level}>{t(level)}</option>)}</select></label><label className="admin-year-level-filter"><span>{t('Gender')}</span><select value={genderFilter} onChange={(event) => { setGenderFilter(event.target.value); setPage(1); }} aria-label={t('Filter by gender')}><option value="">{t('All Genders')}</option>{GENDER_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{t(label)}</option>)}</select></label><div className="admin-export-actions">
+              <div className="admin-toolbar"><label className="admin-search"><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={t('Search students by name, email, phone, or gender')} aria-label={t('Search student records')} /></label><label className="admin-department-filter"><span>{t('Department')}</span><Select value={departmentId} onChange={(value) => { setDepartmentId(value); setPage(1); }} items={departments} placeholder="All Departments" disabled={loadingDepartments} allowInactive /></label><label className="admin-year-level-filter"><span>{t('Year Level')}</span><select value={yearLevelFilter} onChange={(event) => { setYearLevelFilter(event.target.value); setPage(1); }} aria-label={t('Filter by year level')}><option value="">{t('All Year Levels')}</option>{YEAR_LEVELS.map((level) => <option key={level} value={level}>{t(level)}</option>)}</select></label><label className="admin-year-level-filter"><span>{t('Gender')}</span><select value={genderFilter} onChange={(event) => { setGenderFilter(event.target.value); setPage(1); }} aria-label={t('Filter by gender')}><option value="">{t('All Genders')}</option>{GENDER_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{t(label)}</option>)}</select></label><div className="admin-export-actions">
                 <button className="admin-export-button admin-export-word" type="button" onClick={() => exportRecords('word')} disabled={Boolean(exporting)}><FileText size={16} />{exporting === 'word' ? t('Preparing...') : t('Export to Word (.docx)')}</button>
                 <button className="admin-export-button admin-export-svg" type="button" onClick={() => exportRecords('svg')} disabled={Boolean(exporting)}><Image size={16} />{exporting === 'svg' ? t('Preparing...') : t('Export to SVG (.svg)')}</button>
                 <button className="admin-export-button admin-export-excel" type="button" onClick={() => exportRecords('excel')} disabled={Boolean(exporting)}><FileSpreadsheet size={16} />{exporting === 'excel' ? t('Preparing...') : t('Export to Excel (.xlsx)')}</button>
@@ -1039,13 +1017,13 @@ function DepartmentModal({ department, departments, error, saving, onClose, onSa
   </div>;
 }
 
-function Select({ value, onChange, items, placeholder, disabled, includeAll = false, allowInactive = false, ...accessibility }) {
+function Select({ value, onChange, items, placeholder, disabled, allowInactive = false, ...accessibility }) {
   const { t } = useTranslation();
   return <span className="admin-select-wrap"><select value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} {...accessibility}><option value="">{t(placeholder)}</option>{items.map((item) => <option key={item.id} value={item.id} disabled={!allowInactive && item.isActive === false && String(item.id) !== String(value)}>{item.name}{item.isActive === false ? ` (${t('Inactive')})` : ''}</option>)}</select><ChevronDown size={15} /></span>;
 }
 
 function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, onLoadStudent, onEditStudent }) {
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
   const { type } = modal;
   const student = modal.student || {};
   const dialogRef = useRef(null);
@@ -1215,7 +1193,7 @@ function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, o
                 <label>{t('Region')}<input value={values.regionName} onChange={(event) => update('regionName', event.target.value)} onInvalid={showRequiredLocationError('regionName', 'Region')} maxLength="100" required aria-invalid={Boolean(fieldErrors.regionName)} />{fieldErrors.regionName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.regionName)}</small>}</label>
                 <label>{t('Zone')}<input value={values.zoneName} onChange={(event) => update('zoneName', event.target.value)} onInvalid={showRequiredLocationError('zoneName', 'Zone')} maxLength="100" required aria-invalid={Boolean(fieldErrors.zoneName)} />{fieldErrors.zoneName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.zoneName)}</small>}</label>
                 <label>{t('Woreda')}<input value={values.woredaName} onChange={(event) => update('woredaName', event.target.value)} onInvalid={showRequiredLocationError('woredaName', 'Woreda')} maxLength="100" required aria-invalid={Boolean(fieldErrors.woredaName)} />{fieldErrors.woredaName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.woredaName)}</small>}</label>
-                {type === 'create' && <label>{t('Password')}<PasswordField name="password" label="Password" autoComplete="new-password" value={values.password} onChange={(event) => update('password', event.target.value)} minLength="12" required />{fieldErrors.password && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.password)}</small>}</label>}
+                {type === 'create' && <label>{t('Password')}<PasswordField name="password" label="Password" autoComplete="new-password" value={values.password} onChange={(event) => update('password', event.target.value)} minLength="8" required />{fieldErrors.password && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.password)}</small>}</label>}
                 {type === 'edit' && <label>{t('Registration Status')}<select value={values.registrationStatus} onChange={(event) => update('registrationStatus', event.target.value)}><option value="Active">{t('Active')}</option><option value="Registered">{t('Registered')}</option><option value="Pending">{t('Pending')}</option><option value="Not Registered">{t('Not Registered')}</option></select>{fieldErrors.registrationStatus && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.registrationStatus)}</small>}</label>}
                 {formError && <p className="admin-form-error" role="alert">{t(formError)}</p>}
                 {existingStudentId && <button type="button" className="admin-secondary" onClick={() => onLoadStudent(existingStudentId)}>{t('View existing student')}</button>}
@@ -1224,9 +1202,4 @@ function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, o
       </section>
     </div>
   );
-}
-
-function Detail({ label, value }) {
-  const { t } = useTranslation();
-  return <div><span>{t(label)}</span><strong>{value == null || value === '' ? t('Information not found') : value}</strong></div>;
 }

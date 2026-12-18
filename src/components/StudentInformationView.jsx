@@ -1,4 +1,3 @@
-import React from 'react';
 import { UserRoundPen, X } from 'lucide-react';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
 import '../student-information.css';
@@ -113,7 +112,6 @@ export default function StudentInformationView({
           value={student.isActive === true ? t('Active') : student.isActive === false ? t('Inactive') : null}
         />
         <InformationField label="Registration Status" value={student.registrationStatus ? t(student.registrationStatus) : null} />
-        <InformationField label="Registration Date" value={formatDate(student.registrationDate, locale)} />
       </InformationSection>
 
       {(onEdit || onClose) && (

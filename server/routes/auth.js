@@ -51,8 +51,23 @@ const registrationLimiter = rateLimit({
   message: { error: 'Too many registration attempts. Try again later.', message: 'Too many registration attempts. Try again later.' },
 });
 
-async function authenticateLogin(request, response, credentials = request.body) {
-  const { identifier, password } = validate(unifiedLoginSchema, credentials);
+function validateLoginCredentials(credentials) {
+  const result = unifiedLoginSchema.safeParse(credentials);
+  if (result.success) return result.data;
+
+  const errors = Object.fromEntries(
+    Object.entries(result.error.flatten().fieldErrors)
+      .filter(([, messages]) => messages?.length)
+      .map(([field, messages]) => [field, messages[0]]),
+  );
+  if (!Object.keys(errors).length) {
+    errors.request = 'Send identifier and password as a JSON object.';
+  }
+  throw new HttpError(400, 'Please correct the submitted information.', { errors });
+}
+
+async function authenticateLogin(request, response) {
+  const { identifier, password } = validateLoginCredentials(request.body);
   const database = routeDatabase();
   const result = await database.query(
     `SELECT id, username, first_name, middle_name, last_name, email, password_hash, is_active,
@@ -73,7 +88,14 @@ async function authenticateLogin(request, response, credentials = request.body) 
     throw systemClosedError(request.systemStatus);
   }
 
-  const student = await authenticateStudentByFirstName(database, identifier, password);
+  const studentMatch = await authenticateStudentByFirstName(database, identifier, password);
+  if (studentMatch.ambiguous) {
+    throw new HttpError(
+      409,
+      'This first name and password match more than one student. Use a different first name or password.',
+    );
+  }
+  const student = studentMatch.student;
   if (!student) {
     throw new HttpError(401, 'Invalid username/first name or password');
   }

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -24,12 +24,18 @@ function dashboardPath(role) {
   return '';
 }
 
+function fieldErrorValue(errors, field) {
+  const value = errors?.[field];
+  return Array.isArray(value) ? value[0] : value;
+}
+
 export function LoginPage() {
   const { t } = useTranslation();
   const [checkingSession, setCheckingSession] = useState(true);
   const [identifier, setIdentifier] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const registered = new URLSearchParams(window.location.search).get('registered') === '1';
 
   useEffect(() => {
@@ -53,6 +59,7 @@ export function LoginPage() {
   async function submit(event) {
     event.preventDefault();
     setError('');
+    setFieldErrors({});
     setSubmitting(true);
     const formData = new FormData(event.currentTarget);
     const loginIdentifier = String(formData.get('identifier') || '').trim();
@@ -66,7 +73,19 @@ export function LoginPage() {
       }
       window.location.replace(redirectTo === path ? redirectTo : path);
     } catch (requestError) {
-      setError(requestError.message || 'Unable to sign in. Please try again.');
+      const validationErrors = requestError?.details?.fieldErrors || requestError?.details;
+      if (
+        validationErrors
+        && typeof validationErrors === 'object'
+        && (validationErrors.identifier || validationErrors.password)
+      ) {
+        setFieldErrors({
+          identifier: fieldErrorValue(validationErrors, 'identifier'),
+          password: fieldErrorValue(validationErrors, 'password'),
+        });
+      } else {
+        setError(requestError.message || 'Unable to sign in. Please try again.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -104,11 +123,17 @@ export function LoginPage() {
                   autoComplete="username"
                   name="identifier"
                   value={identifier}
-                  onChange={(event) => setIdentifier(event.target.value)}
+                  aria-invalid={Boolean(fieldErrors.identifier)}
+                  aria-describedby={fieldErrors.identifier ? 'login-identifier-error' : undefined}
+                  onChange={(event) => {
+                    setIdentifier(event.target.value);
+                    setFieldErrors((current) => ({ ...current, identifier: undefined }));
+                  }}
                   placeholder={t('Enter your username or first name')}
                   required
-                  maxLength={80}
+                  maxLength={100}
                 />
+                {fieldErrors.identifier && <small id="login-identifier-error" className="account-field-error" role="alert">{t(fieldErrors.identifier)}</small>}
               </label>
               <label>
                 <span>{t('Password')}</span>
@@ -117,7 +142,12 @@ export function LoginPage() {
                   label="Password"
                   autoComplete="current-password"
                   required
+                  maxLength={128}
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  aria-describedby={fieldErrors.password ? 'login-password-error' : undefined}
+                  onChange={() => setFieldErrors((current) => ({ ...current, password: undefined }))}
                 />
+                {fieldErrors.password && <small id="login-password-error" className="account-field-error" role="alert">{t(fieldErrors.password)}</small>}
               </label>
               <button className="account-submit" type="submit" disabled={submitting}>
                 {submitting ? t('Signing in…') : t('Sign in')} <ArrowRight size={17} />
@@ -415,7 +445,7 @@ export function RegistrationPage() {
               label="Password"
               language="am"
               autoComplete="new-password"
-              minLength={12}
+              minLength={8}
               required
               aria-invalid={Boolean(fieldErrors.password)}
               onChange={(event) => {

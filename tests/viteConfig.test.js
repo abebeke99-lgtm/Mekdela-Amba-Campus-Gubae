@@ -13,6 +13,11 @@ test('production builds do not require VITE_API_URL', () => {
   }
 });
 
+test('React JSX uses the automatic runtime', () => {
+  const config = viteConfig({ command: 'build', mode: 'production' });
+  assert.ok(config.plugins.flat().some((plugin) => plugin.name === 'vite:react-babel'));
+});
+
 test('the development API proxy uses VITE_API_BASE_URL', () => {
   const previous = process.env.VITE_API_BASE_URL;
   process.env.VITE_API_BASE_URL = 'http://127.0.0.1:5001/';

@@ -14,5 +14,8 @@ export async function authenticateStudentByFirstName(database, firstName, passwo
       matches.push(candidate);
     }
   }
-  return matches.length === 1 ? matches[0] : null;
+  return {
+    student: matches.length === 1 ? matches[0] : null,
+    ambiguous: matches.length > 1,
+  };
 }

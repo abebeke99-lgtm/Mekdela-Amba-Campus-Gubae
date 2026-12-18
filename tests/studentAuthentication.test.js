@@ -22,9 +22,10 @@ test('student authentication checks every same-name candidate and selects the pa
     },
   };
 
-  const student = await authenticateStudentByFirstName(database, '  ASTER  ', password);
+  const result = await authenticateStudentByFirstName(database, '  ASTER  ', password);
 
-  assert.equal(student.id, 'first');
+  assert.equal(result.student.id, 'first');
+  assert.equal(result.ambiguous, false);
   assert.match(queryText, /lower\(btrim\(first_name\)\) = lower\(\$1\)/);
   assert.deepEqual(queryValues, ['ASTER']);
 });
@@ -42,10 +43,16 @@ test('student authentication rejects ambiguous matching passwords and inactive m
       };
     },
   };
-  assert.equal(await authenticateStudentByFirstName(database, 'Aster', password), null);
+  assert.deepEqual(
+    await authenticateStudentByFirstName(database, 'Aster', password),
+    { student: null, ambiguous: true },
+  );
 
   database.query = async () => ({
     rows: [{ id: 'inactive', password_hash: passwordHash, is_active: false }],
   });
-  assert.equal(await authenticateStudentByFirstName(database, 'Aster', password), null);
+  assert.deepEqual(
+    await authenticateStudentByFirstName(database, 'Aster', password),
+    { student: null, ambiguous: false },
+  );
 });

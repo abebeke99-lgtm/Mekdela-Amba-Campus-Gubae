@@ -6,12 +6,12 @@ test('rejects empty passwords', () => {
   assert.equal(passwordLengthError(''), 'Password is required.');
 });
 
-test('rejects passwords shorter than twelve characters', () => {
-  assert.equal(passwordLengthError('Ab3!long'), 'Password must be at least 12 characters.');
+test('requires at least eight characters', () => {
+  assert.equal(passwordLengthError('short7!'), 'Password must be at least 8 characters.');
+  assert.equal(passwordLengthError('Ab3!long'), '');
 });
 
-test('accepts longer passwords up to bcrypt’s UTF-8 byte limit without composition requirements', () => {
-  assert.equal(passwordLengthError('Ab3!longpass'), '');
+test('accepts passwords up to bcrypt’s UTF-8 byte limit without composition requirements', () => {
   assert.equal(passwordLengthError('a'.repeat(72)), '');
 });
 

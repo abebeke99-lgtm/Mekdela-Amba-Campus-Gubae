@@ -16,7 +16,7 @@ const optionalRegistrationName = z.preprocess(
     .nullable()
     .optional(),
 );
-const studentNameCharacters = /^[\p{L}\p{M} '-]+$/u;
+const studentNameCharacters = /^[\p{L}\p{M} '\u2019-]+$/u;
 const studentName = z.string().trim()
   .refine((value) => Array.from(value).length >= 2, 'Name must be at least 2 characters.')
   .refine((value) => Array.from(value).length <= 50, 'Name must be at most 50 characters.')
@@ -32,10 +32,12 @@ const optionalLocationName = z.preprocess(
 );
 const uuid = z.string().uuid();
 const password = z.string()
-  .refine((value) => Array.from(value).length >= 12, 'Password must be at least 12 characters.')
+  .refine((value) => Array.from(value).length >= 8, 'Password must be at least 8 characters.')
   .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, 'Password must use no more than 72 UTF-8 bytes.');
 const providedPassword = z.string().min(1).max(256);
-const phone = z.string().trim().min(7).max(30).regex(/^\+?[0-9().\-\s]+$/);
+const loginPassword = z.string({ error: 'Enter your password.' })
+  .min(1, 'Enter your password.')
+  .max(128, 'Password must be 128 characters or fewer.');
 const phoneValidationError = 'Enter 10 digits starting with 09 or 07.';
 const localMobilePhone = z.string({ error: phoneValidationError })
   .trim()
@@ -78,9 +80,12 @@ export const adminPasswordUpdateSchema = z.object({
 }).strict();
 
 export const unifiedLoginSchema = z.object({
-  identifier: z.string().trim().min(1).max(80),
-  password: providedPassword,
-}).strict();
+  identifier: z.string({ error: 'Enter your username or first name.' })
+    .trim()
+    .min(1, 'Enter your username or first name.')
+    .max(100, 'Username or first name must be 100 characters or fewer.'),
+  password: loginPassword,
+});
 
 const studentCreateFields = {
   firstName: registrationName,
@@ -257,9 +262,7 @@ export const studentNameUpdateSchema = z.object({
 
 export const studentPasswordUpdateSchema = z.object({
   currentPassword: providedPassword,
-  newPassword: z.string()
-    .refine((value) => Array.from(value).length >= 8, 'New password must be at least 8 characters.')
-    .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, 'Password must use no more than 72 UTF-8 bytes.'),
+  newPassword: password,
   confirmPassword: z.string(),
 }).refine((data) => data.newPassword !== data.currentPassword, {
   message: 'New password must be different from current password.',

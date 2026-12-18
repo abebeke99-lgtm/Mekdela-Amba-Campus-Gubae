@@ -1,4 +1,3 @@
-import React from 'react';
 import { GraduationCap } from 'lucide-react';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
 import './footer.css';

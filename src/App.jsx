@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock3,
@@ -17,6 +17,7 @@ import PasswordField from './components/PasswordField.jsx';
 import StudentInformationView from './components/StudentInformationView.jsx';
 import StudentInformationEditor from './components/StudentInformationEditor.jsx';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
+import { passwordLengthError } from './utils/passwordValidation.js';
 
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: LayoutDashboard },
@@ -61,7 +62,7 @@ function fieldErrorText(errors, field) {
   return Array.isArray(error) ? error[0] : error;
 }
 
-const studentNameCharacters = /^[\p{L}\p{M} '-]+$/u;
+const studentNameCharacters = /^[\p{L}\p{M} '\u2019-]+$/u;
 
 function studentNameError(value, required) {
   const name = value.trim();
@@ -85,10 +86,9 @@ function validatePasswordFields(values, required) {
   if (!values.currentPassword && required) errors.currentPassword = 'Current password is required.';
   if (!values.newPassword && required) errors.newPassword = 'New password is required.';
   if (values.newPassword) {
-    if (Array.from(values.newPassword).length < 8) {
-      errors.newPassword = 'New password must be at least 8 characters.';
-    } else if (new TextEncoder().encode(values.newPassword).length > 72) {
-      errors.newPassword = 'Password must use no more than 72 UTF-8 bytes.';
+    const passwordError = passwordLengthError(values.newPassword);
+    if (passwordError) {
+      errors.newPassword = passwordError;
     } else if (values.newPassword === values.currentPassword) {
       errors.newPassword = 'New password must be different from current password.';
     }
@@ -229,7 +229,7 @@ function App() {
   }, [session.status, profileRetry]);
 
   useEffect(() => {
-    if (!profile) return;
+    if (!profile?.id) return;
     const firstName = profile.firstName || '';
     const middleName = profile.middleName || '';
     const lastName = profile.lastName || '';

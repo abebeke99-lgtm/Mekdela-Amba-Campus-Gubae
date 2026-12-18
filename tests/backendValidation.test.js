@@ -42,18 +42,39 @@ const validAdminStudent = {
   ...validStudent,
 };
 
-test('unified login accepts a trimmed identifier and password only', () => {
+test('unified login trims identifiers, accepts short existing passwords, and strips extra fields', () => {
   assert.deepEqual(
-    validate(unifiedLoginSchema, { identifier: '  Aster  ', password: 'pass' }),
-    { identifier: 'Aster', password: 'pass' },
+    validate(unifiedLoginSchema, {
+      identifier: '  Aster  ',
+      password: 'Abc12345',
+      username: 'legacy-admin',
+      role: 'admin',
+    }),
+    { identifier: 'Aster', password: 'Abc12345' },
   );
-  assert.equal(unifiedLoginSchema.safeParse({ identifier: 'Aster', username: 'aster', password: 'pass' }).success, false);
+  assert.equal(unifiedLoginSchema.safeParse({ identifier: '', password: 'x' }).success, false);
+  assert.equal(unifiedLoginSchema.safeParse({ identifier: 'Aster', password: '' }).success, false);
+  assert.equal(unifiedLoginSchema.safeParse({ identifier: 'a'.repeat(101), password: 'x' }).success, false);
+  assert.equal(unifiedLoginSchema.safeParse({ identifier: 'Aster', password: 'x'.repeat(129) }).success, false);
 });
 
-test('new passwords require a long bcrypt-safe passphrase', () => {
+test('new passwords share the eight-character and bcrypt byte limits', () => {
+  const publicRegistration = {
+    firstName: validStudent.firstName,
+    middleName: validStudent.middleName,
+    lastName: validStudent.lastName,
+    phoneNumber: validStudent.phoneNumber,
+    gender: validStudent.gender,
+    yearLevel: validStudent.yearLevel,
+    departmentId: validStudent.departmentId,
+    regionName: 'Region',
+    zoneName: 'Zone',
+    woredaName: 'Woreda',
+    password: 'Abc12345',
+  };
   assert.equal(adminPasswordUpdateSchema.safeParse({
     currentPassword: 'old',
-    newPassword: 'Campus-Student!2026',
+    newPassword: 'Abc12345',
   }).success, true);
   assert.equal(adminInitialCreateSchema.safeParse({
     username: 'admin-one',
@@ -61,8 +82,17 @@ test('new passwords require a long bcrypt-safe passphrase', () => {
   }).success, false);
   assert.equal(adminInitialCreateSchema.safeParse({
     username: 'admin-one',
-    password: 'Campus-Student!2026',
+    password: 'Abc12345',
   }).success, true);
+  assert.equal(publicStudentRegistrationSchema.safeParse(publicRegistration).success, true);
+  assert.equal(studentCreateSchema.safeParse({
+    ...validAdminStudent,
+    password: 'Abc12345',
+  }).success, true);
+  assert.equal(adminPasswordUpdateSchema.safeParse({
+    currentPassword: 'old',
+    newPassword: 'é'.repeat(37),
+  }).success, false);
 });
 
 test('student name updates validate Unicode names and reject internal fields', () => {
@@ -70,12 +100,12 @@ test('student name updates validate Unicode names and reject internal fields', (
     studentNameUpdateSchema.parse({
       firstName: '  ሀብታሙ ',
       middleName: ' ',
-      lastName: " O'Neil-Smith ",
+      lastName: ' D\u2019Angelo-Smith ',
     }),
     {
       firstName: 'ሀብታሙ',
       middleName: null,
-      lastName: "O'Neil-Smith",
+      lastName: 'D\u2019Angelo-Smith',
     },
   );
   for (const value of ['A', 'Name1', 'A'.repeat(51), 'Name@']) {
@@ -96,14 +126,14 @@ test('student name updates validate Unicode names and reject internal fields', (
 test('student password updates enforce length, byte, difference, confirmation, and strict fields', () => {
   const valid = {
     currentPassword: 'Existing Pass',
-    newPassword: 'New Pass 123',
-    confirmPassword: 'New Pass 123',
+    newPassword: 'NewPass8',
+    confirmPassword: 'NewPass8',
   };
   assert.deepEqual(studentPasswordUpdateSchema.parse(valid), valid);
   assert.equal(studentPasswordUpdateSchema.safeParse({
     ...valid,
-    newPassword: 'short',
-    confirmPassword: 'short',
+    newPassword: 'short7!',
+    confirmPassword: 'short7!',
   }).success, false);
   assert.equal(studentPasswordUpdateSchema.safeParse({
     ...valid,
@@ -125,14 +155,10 @@ test('student password updates enforce length, byte, difference, confirmation, a
   }).success, false);
 });
 
-test('unified login never accepts a client-selected role', () => {
+test('unified login strips a client-selected role', () => {
   assert.deepEqual(
-    validate(unifiedLoginSchema, { identifier: 'Aster', password: 'pass' }),
+    validate(unifiedLoginSchema, { identifier: 'Aster', password: 'pass', role: 'admin' }),
     { identifier: 'Aster', password: 'pass' },
-  );
-  assert.throws(
-    () => validate(unifiedLoginSchema, { identifier: 'Aster', password: 'pass', role: 'admin' }),
-    (error) => error instanceof HttpError && error.status === 400,
   );
 });
 

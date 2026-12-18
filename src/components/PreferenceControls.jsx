@@ -1,4 +1,3 @@
-import React from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
 import './preference-controls.css';

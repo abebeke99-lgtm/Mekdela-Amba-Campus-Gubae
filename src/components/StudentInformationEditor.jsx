@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { YEAR_LEVELS } from '../../shared/yearLevels.js';
 import { api } from '../services/api.js';

@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import request from 'supertest';
 import { databaseError, errorHandler } from '../server/errors.js';
@@ -77,6 +78,31 @@ test('development CORS accepts the active Vite loopback port', async () => {
     .send({});
   assert.equal(response.status, 400);
   assert.equal(response.headers['access-control-allow-origin'], 'http://127.0.0.1:5174');
+});
+
+test('login returns field errors for empty input and treats an eight-character password as credentials', {
+  skip: process.env.DATABASE_URL ? false : 'A database is required to exercise the login route.',
+}, async () => {
+  const emptyCredentials = await request(app)
+    .post('/api/auth/login')
+    .send({ identifier: '', password: '' })
+    .expect(400);
+  assert.deepEqual(emptyCredentials.body.errors, {
+    identifier: 'Enter your username or first name.',
+    password: 'Enter your password.',
+  });
+  assert.equal(emptyCredentials.body.message, 'Please correct the submitted information.');
+
+  const invalidCredentials = await request(app)
+    .post('/api/auth/login')
+    .send({
+      identifier: `__missing_${randomUUID()}`,
+      password: 'T7!a9C2x',
+      username: 'legacy-field',
+      role: 'admin',
+    })
+    .expect(401);
+  assert.equal(invalidCredentials.body.message, 'Invalid username/first name or password');
 });
 
 test('database connectivity failures become safe service-unavailable errors', () => {
