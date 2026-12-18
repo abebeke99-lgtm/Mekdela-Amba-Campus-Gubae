@@ -8,27 +8,31 @@ import {
   adminSystemStatusSchema,
   adminUsernameChangeSchema,
   adminUsernameUpdateSchema,
+  managedUserCreateSchema,
   normalizePhone,
   publicStudentRegistrationSchema,
-  studentAccountUpdateSchema,
   studentCreateSchema,
-  studentLoginSchema,
   studentListQuerySchema,
-  studentProfileUpdateSchema,
+  studentNameUpdateSchema,
   studentPasswordUpdateSchema,
+  studentSelfUpdateSchema,
   studentUpdateSchema,
   adminUserListQuerySchema,
+  YEAR_LEVELS,
   unifiedLoginSchema,
   validate,
 } from '../server/validation.js';
 import { databaseError, HttpError } from '../server/errors.js';
+import { createStudentWithDuplicateCheck, findStudent } from '../server/services/apiHelpers.js';
 
 const validStudent = {
   firstName: 'Aster',
+  middleName: 'Middle',
   lastName: 'Bekele',
-  phoneNumber: '+251 91-234-5678',
+  phoneNumber: '0912345678',
   gender: 'M',
   departmentId: '4aee8dd5-11fa-4e16-a4dd-e682cfa79c40',
+  yearLevel: '1st Year',
   regionId: '4b2d42cc-795e-4e5e-86a6-5891c17874e5',
   zoneId: '4ed99b20-1908-42be-aa35-7e27f5d49036',
   woredaId: '50a73f1b-7d6a-4f84-8979-2dc3c5a199d5',
@@ -36,26 +40,21 @@ const validStudent = {
 };
 const validAdminStudent = {
   ...validStudent,
-  yearLevel: '1st Year',
 };
 
-test('student login accepts the existing identifier request contract', () => {
+test('unified login accepts a trimmed identifier and password only', () => {
   assert.deepEqual(
-    validate(studentLoginSchema, { identifier: 'Aster', password: 'pass' }),
-    { firstName: 'Aster', password: 'pass' },
+    validate(unifiedLoginSchema, { identifier: '  Aster  ', password: 'pass' }),
+    { identifier: 'Aster', password: 'pass' },
   );
+  assert.equal(unifiedLoginSchema.safeParse({ identifier: 'Aster', username: 'aster', password: 'pass' }).success, false);
 });
 
-test('new passwords require a long bcrypt-safe passphrase while current and login passwords remain compatible', () => {
-  assert.equal(studentLoginSchema.safeParse({ identifier: 'Aster', password: 'pass' }).success, true);
+test('new passwords require a long bcrypt-safe passphrase', () => {
   assert.equal(adminPasswordUpdateSchema.safeParse({
     currentPassword: 'old',
     newPassword: 'Campus-Student!2026',
   }).success, true);
-  assert.equal(studentPasswordUpdateSchema.safeParse({
-    currentPassword: 'old',
-    newPassword: 'é'.repeat(37),
-  }).success, false);
   assert.equal(adminInitialCreateSchema.safeParse({
     username: 'admin-one',
     password: 'short',
@@ -66,7 +65,67 @@ test('new passwords require a long bcrypt-safe passphrase while current and logi
   }).success, true);
 });
 
-test('unified login accepts a username or first name but never accepts a client-selected role', () => {
+test('student name updates validate Unicode names and reject internal fields', () => {
+  assert.deepEqual(
+    studentNameUpdateSchema.parse({
+      firstName: '  ሀብታሙ ',
+      middleName: ' ',
+      lastName: " O'Neil-Smith ",
+    }),
+    {
+      firstName: 'ሀብታሙ',
+      middleName: null,
+      lastName: "O'Neil-Smith",
+    },
+  );
+  for (const value of ['A', 'Name1', 'A'.repeat(51), 'Name@']) {
+    assert.equal(studentNameUpdateSchema.safeParse({
+      firstName: value,
+      middleName: null,
+      lastName: 'Bekele',
+    }).success, false);
+  }
+  assert.equal(studentNameUpdateSchema.safeParse({
+    firstName: 'Aster',
+    middleName: null,
+    lastName: 'Bekele',
+    id: 'another-student',
+  }).success, false);
+});
+
+test('student password updates enforce length, byte, difference, confirmation, and strict fields', () => {
+  const valid = {
+    currentPassword: 'Existing Pass',
+    newPassword: 'New Pass 123',
+    confirmPassword: 'New Pass 123',
+  };
+  assert.deepEqual(studentPasswordUpdateSchema.parse(valid), valid);
+  assert.equal(studentPasswordUpdateSchema.safeParse({
+    ...valid,
+    newPassword: 'short',
+    confirmPassword: 'short',
+  }).success, false);
+  assert.equal(studentPasswordUpdateSchema.safeParse({
+    ...valid,
+    newPassword: 'é'.repeat(37),
+    confirmPassword: 'é'.repeat(37),
+  }).success, false);
+  assert.equal(studentPasswordUpdateSchema.safeParse({
+    ...valid,
+    newPassword: valid.currentPassword,
+    confirmPassword: valid.currentPassword,
+  }).success, false);
+  assert.equal(studentPasswordUpdateSchema.safeParse({
+    ...valid,
+    confirmPassword: 'New Pass 123 ',
+  }).success, false);
+  assert.equal(studentPasswordUpdateSchema.safeParse({
+    ...valid,
+    role: 'admin',
+  }).success, false);
+});
+
+test('unified login never accepts a client-selected role', () => {
   assert.deepEqual(
     validate(unifiedLoginSchema, { identifier: 'Aster', password: 'pass' }),
     { identifier: 'Aster', password: 'pass' },
@@ -75,16 +134,6 @@ test('unified login accepts a username or first name but never accepts a client-
     () => validate(unifiedLoginSchema, { identifier: 'Aster', password: 'pass', role: 'admin' }),
     (error) => error instanceof HttpError && error.status === 400,
   );
-});
-
-test('student account updates require a trimmed non-empty username', () => {
-  assert.deepEqual(
-    validate(studentAccountUpdateSchema, { username: '  Aster B  ' }),
-    { username: 'Aster B' },
-  );
-  assert.equal(studentAccountUpdateSchema.safeParse({ username: '   ' }).success, false);
-  assert.equal(studentAccountUpdateSchema.safeParse({ email: 'aster@example.test' }).success, false);
-  assert.equal(studentAccountUpdateSchema.safeParse({ username: 'x'.repeat(81) }).success, false);
 });
 
 test('administrator profile updates no longer require last name and allow a conditional current password', () => {
@@ -189,31 +238,49 @@ test('registration rejects malformed IDs and passwords outside the strong passwo
   );
 });
 
-test('admin student creation requires a standard gender code', () => {
+test('student creation requires all registration fields and a valid year level', () => {
   assert.deepEqual(validate(studentCreateSchema, validAdminStudent), validAdminStudent);
   for (const invalidGender of ['Male', 'female', 'X', undefined]) {
     assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, gender: invalidGender }).success, false);
   }
-  assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, yearLevel: 'Graduate' }).success, false);
+  assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, middleName: undefined }).success, false);
   assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, yearLevel: undefined }).success, false);
+  assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, yearLevel: 'Graduate' }).success, false);
   assert.equal(studentCreateSchema.safeParse({ ...validAdminStudent, departmentId: null }).success, false);
-  for (const yearLevel of ['Remedial', '12th Grade']) {
-    assert.deepEqual(
-      validate(studentCreateSchema, { ...validAdminStudent, yearLevel, departmentId: null }).departmentId,
-      null,
-    );
-  }
+});
+
+test('managed user creation defaults to student and only accepts the supported roles', () => {
+  const registration = {
+    firstName: validAdminStudent.firstName,
+    middleName: validAdminStudent.middleName,
+    lastName: validAdminStudent.lastName,
+    email: validAdminStudent.email,
+    phoneNumber: validAdminStudent.phoneNumber,
+    gender: validAdminStudent.gender,
+    departmentId: validAdminStudent.departmentId,
+    yearLevel: validAdminStudent.yearLevel,
+    password: validAdminStudent.password,
+    regionName: 'Region',
+    zoneName: 'Zone',
+    woredaName: 'Woreda',
+  };
+  assert.equal(managedUserCreateSchema.parse(registration).role, 'student');
+  assert.equal(managedUserCreateSchema.parse({ ...registration, role: 'admin' }).role, 'admin');
+  assert.equal(managedUserCreateSchema.safeParse({ ...registration, role: 'owner' }).success, false);
+  assert.equal(managedUserCreateSchema.safeParse({ ...registration, birthDate: '2000-01-01' }).success, false);
 });
 
 test('public registration accepts text location names but rejects IDs and role overrides', () => {
   const { departmentId, password, firstName, lastName } = validStudent;
   const registration = {
     firstName,
+    middleName: 'Middle',
     lastName,
     phoneNumber: '0912345678',
+    email: '  student@example.test ',
     departmentId,
+    yearLevel: validStudent.yearLevel,
     gender: 'F',
-    yearLevel: '1st Year',
     regionName: '  Region One ',
     zoneName: '  Zone One ',
     woredaName: '  Woreda One ',
@@ -221,7 +288,7 @@ test('public registration accepts text location names but rejects IDs and role o
   };
   assert.deepEqual(validate(publicStudentRegistrationSchema, registration), {
     ...registration,
-    yearLevel: '1st Year',
+    email: 'student@example.test',
     regionName: 'Region One',
     zoneName: 'Zone One',
     woredaName: 'Woreda One',
@@ -233,6 +300,7 @@ test('public registration accepts text location names but rejects IDs and role o
     regionName: 'R'.repeat(101),
   }).success, false);
   assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, age: 21 }).success, false);
+  assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, dateOfBirth: '2000-01-01' }).success, false);
   assert.equal(publicStudentRegistrationSchema.safeParse({
     ...registration,
     firstName: 'Aster2',
@@ -249,19 +317,25 @@ test('public registration accepts text location names but rejects IDs and role o
     ...registration,
     phoneNumber: '0812345678',
   }).success, false);
+  assert.equal(publicStudentRegistrationSchema.safeParse({
+    ...registration,
+    email: 'not-an-email',
+  }).success, false);
+  assert.equal(publicStudentRegistrationSchema.safeParse({
+    ...registration,
+    email: '',
+  }).data.email, null);
+  assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, yearLevel: 'Graduate' }).success, false);
   for (const invalidGender of ['Male', 'female', 'X', undefined]) {
     assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, gender: invalidGender }).success, false);
   }
-  assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, yearLevel: 'Graduate' }).success, false);
   assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, yearLevel: undefined }).success, false);
+  assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, middleName: ' ' }).success, false);
   assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, departmentId: null }).success, false);
-  for (const yearLevel of ['Remedial', '12th Grade']) {
-    assert.equal(publicStudentRegistrationSchema.safeParse({
-      ...registration,
-      departmentId: null,
-      yearLevel,
-    }).success, true);
-  }
+  assert.equal(publicStudentRegistrationSchema.safeParse({
+    ...registration,
+    yearLevel: 'not-a-year-level',
+  }).success, false);
 });
 
 test('registration status is restricted to values supported by the existing UI', () => {
@@ -310,37 +384,192 @@ test('administrator student updates accept trimmed free-text locations while pre
   );
 });
 
-test('student profile updates require editable fields and reject names and record IDs', () => {
+test('student self updates trim and validate only editable profile fields', () => {
   const profile = {
-    phoneNumber: validStudent.phoneNumber,
+    firstName: ' Aster ',
+    middleName: ' ',
+    lastName: ' Bekele ',
+    email: ' aster@example.test ',
+    mobileNumber: ' 0912345678 ',
     gender: 'F',
     departmentId: validStudent.departmentId,
-    regionName: 'Amhara',
-    zoneName: 'North Shoa',
-    woredaName: 'A Woreda',
+    yearLevel: '1st Year',
+    region: ' Region ',
+    zone: ' Zone ',
+    woreda: ' Woreda ',
   };
-  const { regionName: _regionName, ...missingRegionName } = profile;
-  assert.deepEqual(validate(studentProfileUpdateSchema, {
+  assert.deepEqual(studentSelfUpdateSchema.parse(profile), {
     ...profile,
-    regionName: ' Amhara ',
-    zoneName: ' North Shoa ',
-    woredaName: ' A Woreda ',
-  }), profile);
-  assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, phoneNumber: '123' }).success, false);
-  assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, studentId: 'another-student' }).success, false);
-  assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, firstName: 'Changed Name' }).success, false);
-  assert.equal(studentProfileUpdateSchema.safeParse(missingRegionName).success, false);
-  assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, gender: 'Female' }).success, false);
-  assert.equal(studentProfileUpdateSchema.safeParse({ ...profile, age: 21 }).success, false);
+    firstName: 'Aster',
+    middleName: null,
+    lastName: 'Bekele',
+    email: 'aster@example.test',
+    mobileNumber: '0912345678',
+    region: 'Region',
+    zone: 'Zone',
+    woreda: 'Woreda',
+  });
+  for (const forbidden of [
+    { role: 'admin' },
+    { id: '4aee8dd5-11fa-4e16-a4dd-e682cfa79c40' },
+    { status: 'Approved' },
+    { registrationDate: '2026-12-16' },
+    { password: 'Never accept a password here' },
+    { createdAt: '2026-12-16' },
+  ]) {
+    assert.equal(studentSelfUpdateSchema.safeParse({ ...profile, ...forbidden }).success, false);
+  }
+  assert.equal(studentSelfUpdateSchema.safeParse({ ...profile, email: 'not-an-email' }).success, false);
+  assert.equal(studentSelfUpdateSchema.safeParse({ ...profile, mobileNumber: '123' }).success, false);
+  assert.equal(studentSelfUpdateSchema.safeParse({ ...profile, yearLevel: 'Graduate' }).success, false);
+  assert.equal(studentSelfUpdateSchema.safeParse({ ...profile, gender: 'Female' }).success, false);
 });
 
 test('student and user lists accept only standard gender filters and reject age fields', () => {
   assert.equal(studentListQuerySchema.safeParse({ gender: 'M', sortBy: 'gender' }).success, true);
+  assert.equal(studentListQuerySchema.safeParse({ sortBy: 'firstName' }).success, true);
+  assert.equal(studentListQuerySchema.safeParse({ sortBy: 'middleName' }).success, true);
+  assert.equal(studentListQuerySchema.safeParse({ sortBy: 'lastName' }).success, true);
+  assert.equal(studentListQuerySchema.safeParse({ yearLevel: '2nd Year' }).success, true);
+  assert.equal(studentListQuerySchema.safeParse({ yearLevel: 'Graduate' }).success, false);
   assert.equal(studentListQuerySchema.safeParse({ gender: 'Female' }).success, false);
   assert.equal(studentListQuerySchema.safeParse({ age: 21 }).success, false);
   assert.equal(adminUserListQuerySchema.safeParse({ gender: 'F', sortBy: 'gender' }).success, true);
   assert.equal(adminUserListQuerySchema.safeParse({ gender: 'female' }).success, false);
   assert.equal(adminUserListQuerySchema.safeParse({ age: 21 }).success, false);
+});
+
+test('year-level options have the exact shared order and values', () => {
+  assert.deepEqual(YEAR_LEVELS, [
+    'Remedial',
+    '12th Grade',
+    '1st Year',
+    '2nd Year',
+    '3rd Year',
+    '4th Year',
+    '5th Year',
+  ]);
+  for (const yearLevel of YEAR_LEVELS) {
+    assert.equal(studentListQuerySchema.safeParse({ yearLevel }).success, true);
+  }
+});
+
+test('student registration rejects unexpected fields', () => {
+  assert.equal(studentCreateSchema.safeParse(validStudent).success, true);
+  assert.equal(studentCreateSchema.safeParse({ ...validStudent, title: 'unexpected' }).success, false);
+});
+
+test('student detail maps year level without exposing removed lookup fields', async () => {
+  const queries = [];
+  const database = {
+    async query(sql) {
+      queries.push(sql);
+      if (sql.includes('information_schema.columns')) {
+        return {
+          rows: [{
+            has_middle_name: true,
+            has_email: true,
+          }],
+        };
+      }
+      return {
+        rows: [{
+          id: 'student-id',
+          username: 'student-user',
+          is_active: false,
+          first_name: 'Aster',
+          middle_name: 'Abebe',
+          last_name: 'Bekele',
+          phone_number: '0912345678',
+          email: 'aster@example.test',
+          gender: 'F',
+          year_level: '1st Year',
+          department_id: 'department-id',
+          department_name: 'Computer Science',
+          region_id: 'region-id',
+          region_name: 'Amhara',
+          zone_id: 'zone-id',
+          zone_name: 'North Shoa',
+          woreda_id: 'woreda-id',
+          woreda_name: 'Example Woreda',
+          registration_status: 'Registered',
+          created_at: new Date('2026-01-01T00:00:00.000Z'),
+          updated_at: new Date('2026-01-02T00:00:00.000Z'),
+        }],
+      };
+    },
+  };
+
+  const student = await findStudent(database, 'student-id');
+
+  assert.equal(student.yearLevel, '1st Year');
+  assert.equal(student.studentId, 'student-id');
+  assert.equal(student.role, 'student');
+  assert.equal(student.departmentName, 'Computer Science');
+  assert.equal(student.email, 'aster@example.test');
+  assert.equal(student.mobileNumber, '0912345678');
+  assert.equal(student.firstName, 'Aster');
+  assert.equal(student.middleName, 'Abebe');
+  assert.equal(student.lastName, 'Bekele');
+  assert.equal(student.username, 'student-user');
+  assert.equal(student.isActive, false);
+  assert.equal(student.registrationStatus, 'Registered');
+  assert.ok(student.registrationDate instanceof Date);
+  assert.ok(student.createdAt instanceof Date);
+  assert.ok(student.updatedAt instanceof Date);
+  assert.equal(Object.hasOwn(student, 'password_hash'), false);
+  assert.deepEqual(Object.keys(student).filter((key) => /password/i.test(key)), []);
+  assert.match(queries[1], /s\.username[\s\S]*s\.is_active[\s\S]*s\.registration_status[\s\S]*s\.created_at/);
+  assert.match(queries[1], /s\.year_level/);
+});
+
+test('student detail does not join any year-level lookup table', async () => {
+  const queries = [];
+  const database = {
+    async query(sql) {
+      queries.push(sql);
+      if (sql.includes('information_schema.columns')) {
+        return {
+          rows: [{
+            has_middle_name: true,
+            has_email: true,
+          }],
+        };
+      }
+      return {
+        rows: [{
+          id: 'student-id',
+          username: 'student-user',
+          is_active: true,
+          first_name: 'Aster',
+          middle_name: 'Abebe',
+          last_name: 'Bekele',
+          phone_number: '0912345678',
+          email: 'aster@example.test',
+          gender: 'F',
+          year_level: '1st Year',
+          department_id: 'department-id',
+          department_name: 'Computer Science',
+          region_id: 'region-id',
+          region_name: 'Amhara',
+          zone_id: 'zone-id',
+          zone_name: 'North Shoa',
+          woreda_id: 'woreda-id',
+          woreda_name: 'Example Woreda',
+          registration_status: 'Registered',
+          created_at: new Date('2026-01-01T00:00:00.000Z'),
+          updated_at: new Date('2026-01-02T00:00:00.000Z'),
+        }],
+      };
+    },
+  };
+
+  const student = await findStudent(database, 'student-id');
+
+  assert.equal(student.yearLevel, '1st Year');
+  assert.equal(student.isActive, true);
+  assert.equal(student.registrationStatus, 'Registered');
+  assert.match(queries[1], /s\.year_level/);
 });
 
 test('phone numbers are stored as unique comparable digits with an optional leading plus', () => {
@@ -352,8 +581,97 @@ test('phone numbers are stored as unique comparable digits with an optional lead
   );
 });
 
+test('student identity checks normalize email and phone before insertion', async () => {
+  let insertedIdentity;
+  const database = {
+    async query(_sql, values) {
+      assert.deepEqual(values, ['0912345678', 'aster@example.test']);
+      return { rows: [] };
+    },
+  };
+  const created = await createStudentWithDuplicateCheck(
+    database,
+    { phoneNumber: ' 091 234 5678 ', email: '  ASTER@EXAMPLE.TEST  ' },
+    async (identity) => {
+      insertedIdentity = identity;
+      return { id: 'new-student-id' };
+    },
+  );
+
+  assert.deepEqual(insertedIdentity, {
+    phoneNumber: '0912345678',
+    email: 'aster@example.test',
+  });
+  assert.equal(created.id, 'new-student-id');
+});
+
+test('student identity checks return the existing student without inserting a duplicate', async () => {
+  let createCalled = false;
+  const database = {
+    async query(_sql, values) {
+      assert.deepEqual(values, ['0912345678', 'aster@example.test']);
+      return { rows: [{ id: 'existing-student-id', duplicate_field: 'email' }] };
+    },
+  };
+
+  await assert.rejects(
+    createStudentWithDuplicateCheck(
+      database,
+      { phoneNumber: '0912345678', email: 'Aster@Example.Test' },
+      async () => {
+        createCalled = true;
+      },
+    ),
+    (error) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.message, 'Student already registered.');
+      assert.equal(error.details.existingStudentId, 'existing-student-id');
+      assert.equal(error.details.duplicateField, 'email');
+      return true;
+    },
+  );
+  assert.equal(createCalled, false);
+});
+
+test('student identity checks resolve unique-index race conflicts to the existing student', async () => {
+  let lookupCount = 0;
+  const database = {
+    async query() {
+      lookupCount += 1;
+      return {
+        rows: lookupCount === 1
+          ? []
+          : [{ id: 'racing-student-id', duplicate_field: 'phoneNumber' }],
+      };
+    },
+  };
+  const uniqueViolation = Object.assign(new Error('duplicate key'), {
+    code: '23505',
+    constraint: 'students_phone_number_uq',
+  });
+
+  await assert.rejects(
+    createStudentWithDuplicateCheck(
+      database,
+      { phoneNumber: '0912345678', email: null },
+      async () => {
+        throw uniqueViolation;
+      },
+    ),
+    (error) => error.status === 409
+      && error.details.existingStudentId === 'racing-student-id',
+  );
+  assert.equal(lookupCount, 2);
+});
+
 test('duplicate student phone numbers are reported as a field-level conflict', () => {
   const mapped = databaseError({ code: '23505', constraint: 'students_phone_number_uq' });
   assert.equal(mapped.status, 409);
   assert.equal(mapped.details.fieldErrors.phoneNumber, 'This phone number is already registered.');
+});
+
+test('duplicate student email addresses are reported on the email field', () => {
+  const mapped = databaseError({ code: '23505', constraint: 'students_email_ci_uq' });
+  assert.equal(mapped.status, 409);
+  assert.equal(mapped.details.fieldErrors.email, 'A student account already uses this email address.');
 });

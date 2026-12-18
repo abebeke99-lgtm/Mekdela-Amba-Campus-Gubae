@@ -1,51 +1,26 @@
 import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
-  ChevronDown,
   Clock3,
   GraduationCap,
   LayoutDashboard,
   LogOut,
   Menu,
-  School,
   Settings,
   ShieldCheck,
   UserRound,
   UserRoundPen,
-  UsersRound,
   X,
 } from 'lucide-react';
 import { api } from './services/api.js';
 import PasswordField from './components/PasswordField.jsx';
-import { passwordLengthError } from './utils/passwordValidation.js';
+import StudentInformationView from './components/StudentInformationView.jsx';
+import StudentInformationEditor from './components/StudentInformationEditor.jsx';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
-import { GENDER_OPTIONS, genderLabel } from './utils/studentFields.js';
-
-const EMPTY_FIELDS = {
-  firstName: '',
-  lastName: '',
-  phoneNumber: '',
-  gender: '',
-  departmentId: '',
-  regionName: '',
-  zoneName: '',
-  woredaName: '',
-};
-const REGISTRATION_ERROR_KEYS = {
-  firstName: ['firstName', 'first_name'],
-  lastName: ['lastName', 'last_name'],
-  phoneNumber: ['phoneNumber', 'phone_number'],
-  gender: ['gender'],
-  departmentId: ['departmentId', 'department_id'],
-  regionName: ['regionName', 'region_name'],
-  zoneName: ['zoneName', 'zone_name'],
-  woredaName: ['woredaName', 'woreda_name'],
-};
 
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: LayoutDashboard },
   { label: 'My Information', icon: UserRound },
-  { label: 'My Registration', icon: UserRoundPen },
   { label: 'Settings', icon: Settings },
 ];
 
@@ -63,64 +38,67 @@ function accountFrom(payload) {
 
 function hasStudentRole(student) {
   const role = String(student?.role || '').toLowerCase();
-  return !role || role === 'student';
+  return role === 'student';
 }
 
 function displayName(profile, fallback = '') {
   const firstName = profile?.firstName || '';
+  const middleName = profile?.middleName || '';
   const lastName = profile?.lastName || '';
-  return [firstName, lastName].filter(Boolean).join(' ') || fallback;
+  return [firstName, middleName, lastName].filter(Boolean).join(' ') || fallback;
 }
 
 function departmentName(profile) {
   return profile?.department?.name || profile?.departmentName || '—';
 }
 
-function locationName(profile, key) {
-  return profile?.[key]?.name || profile?.[`${key}Name`] || '—';
-}
-
-function profileFields(profile) {
-  return {
-    firstName: profile?.firstName || '',
-    lastName: profile?.lastName || '',
-    phoneNumber: profile?.phoneNumber || '',
-    gender: profile?.gender || '',
-    departmentId: String(profile?.departmentId || profile?.department?.id || ''),
-    regionName: profile?.region?.name || profile?.regionName || '',
-    zoneName: profile?.zone?.name || profile?.zoneName || '',
-    woredaName: profile?.woreda?.name || profile?.woredaName || '',
-  };
-}
-
 function displayStatus(status) {
   return String(status || 'Pending').replaceAll('_', ' ');
 }
 
-function formatDate(value) {
-  if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(date);
+function fieldErrorText(errors, field) {
+  const error = errors?.[field];
+  return Array.isArray(error) ? error[0] : error;
 }
 
-function validPhone(value) {
-  const normalized = value.trim();
-  const digits = normalized.replace(/\D/g, '');
-  return /^[+()\d.\-\s]+$/.test(normalized) && digits.length >= 7 && digits.length <= 15;
+const studentNameCharacters = /^[\p{L}\p{M} '-]+$/u;
+
+function studentNameError(value, required) {
+  const name = value.trim();
+  if (!name) return required ? 'This field is required.' : '';
+  const length = Array.from(name).length;
+  if (length < 2 || length > 50) return 'Name must be between 2 and 50 characters.';
+  if (!studentNameCharacters.test(name)) return 'Use letters, spaces, apostrophes, or hyphens only.';
+  return '';
 }
 
-function registrationErrorsFrom(error) {
-  const details = error.details?.fieldErrors || error.details?.errors || error.details;
-  if (!details || typeof details !== 'object' || Array.isArray(details)) return {};
-  return Object.fromEntries(
-    Object.entries(REGISTRATION_ERROR_KEYS).flatMap(([field, aliases]) => {
-      const key = aliases.find((candidate) => Object.hasOwn(details, candidate));
-      if (!key) return [];
-      const value = Array.isArray(details[key]) ? details[key][0] : details[key];
-      const message = typeof value === 'string' ? value : value?.message;
-      return message ? [[field, message]] : [];
-    }),
-  );
+function validateNameFields(values) {
+  return {
+    firstName: studentNameError(values.firstName, true),
+    middleName: studentNameError(values.middleName, false),
+    lastName: studentNameError(values.lastName, true),
+  };
+}
+
+function validatePasswordFields(values, required) {
+  const errors = {};
+  if (!values.currentPassword && required) errors.currentPassword = 'Current password is required.';
+  if (!values.newPassword && required) errors.newPassword = 'New password is required.';
+  if (values.newPassword) {
+    if (Array.from(values.newPassword).length < 8) {
+      errors.newPassword = 'New password must be at least 8 characters.';
+    } else if (new TextEncoder().encode(values.newPassword).length > 72) {
+      errors.newPassword = 'Password must use no more than 72 UTF-8 bytes.';
+    } else if (values.newPassword === values.currentPassword) {
+      errors.newPassword = 'New password must be different from current password.';
+    }
+  }
+  if (!values.confirmPassword && required) {
+    errors.confirmPassword = 'Confirm your new password.';
+  } else if (values.confirmPassword && values.confirmPassword !== values.newPassword) {
+    errors.confirmPassword = 'New password and confirmation do not match.';
+  }
+  return errors;
 }
 
 function App() {
@@ -128,35 +106,38 @@ function App() {
   const [session, setSession] = useState({ status: 'checking', student: null, error: '' });
   const [activePage, setActivePage] = useState('Dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [editingRegistration, setEditingRegistration] = useState(false);
   const [profile, setProfile] = useState(null);
-  const [studentInformation, setStudentInformation] = useState(null);
-  const [loadingStudentInformation, setLoadingStudentInformation] = useState(false);
-  const [studentInformationError, setStudentInformationError] = useState('');
-  const [stats, setStats] = useState(null);
-  const [departments, setDepartments] = useState([]);
-  const [fields, setFields] = useState(EMPTY_FIELDS);
-  const [accountUsername, setAccountUsername] = useState('');
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [profileRetry, setProfileRetry] = useState(0);
-  const [loadingDepartments, setLoadingDepartments] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [changingPassword, setChangingPassword] = useState(false);
+  const [profileEditorOpen, setProfileEditorOpen] = useState(false);
+  const [profileFocusField, setProfileFocusField] = useState(null);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [registrationErrors, setRegistrationErrors] = useState({});
   const [notice, setNotice] = useState(null);
+  const [nameFirstName, setNameFirstName] = useState('');
+  const [nameMiddleName, setNameMiddleName] = useState('');
+  const [nameLastName, setNameLastName] = useState('');
+  const [nameOriginalFirstName, setNameOriginalFirstName] = useState('');
+  const [nameOriginalMiddleName, setNameOriginalMiddleName] = useState('');
+  const [nameOriginalLastName, setNameOriginalLastName] = useState('');
+  const [nameFieldErrors, setNameFieldErrors] = useState({});
+  const [savingName, setSavingName] = useState(false);
+  const [nameChangeSuccess, setNameChangeSuccess] = useState(false);
+  const [nameChangeError, setNameChangeError] = useState('');
+  const [passCurrentPassword, setPassCurrentPassword] = useState('');
+  const [passNewPassword, setPassNewPassword] = useState('');
+  const [passConfirmPassword, setPassConfirmPassword] = useState('');
+  const [passwordFieldErrors, setPasswordFieldErrors] = useState({});
+  const [passwordSubmitted, setPasswordSubmitted] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordChangeSuccess, setPasswordChangeSuccess] = useState(false);
+  const [passwordChangeError, setPasswordChangeError] = useState('');
 
   function handleStudentError(error) {
     if (error.name === 'AbortError') return;
     if (error.status === 401 || error.status === 403) {
       setProfile(null);
-      setStudentInformation(null);
-      setStats(null);
-      setFields(EMPTY_FIELDS);
-      setAccountUsername('');
-      setEditingRegistration(false);
       setNotice(null);
       setSession({
         status: error.status === 401 ? 'signedOut' : 'forbidden',
@@ -170,6 +151,16 @@ function App() {
     setNotice({ type: 'error', text: error.message });
   }
 
+  function openProfileEditor(field = null) {
+    setProfileFocusField(field);
+    setProfileEditorOpen(true);
+  }
+
+  function closeProfileEditor() {
+    setProfileEditorOpen(false);
+    setProfileFocusField(null);
+  }
+
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
@@ -181,7 +172,6 @@ function App() {
             setSession({ status: 'signedOut', student: null, error: '' });
           } else if (hasStudentRole(student)) {
             setSession({ status: 'authenticated', student, error: '' });
-            setAccountUsername(student?.username || '');
           } else {
             setSession({ status: 'forbidden', student: null, error: 'This account is not authorized to access the student portal.' });
           }
@@ -217,13 +207,15 @@ function App() {
     const controller = new AbortController();
     setLoadingProfile(true);
     setProfileError('');
-    api.studentProfile(controller.signal)
+    api.studentMe(controller.signal)
       .then((payload) => {
-        const nextProfile = resource(payload, 'profile');
+        const nextProfile = resource(payload, 'student');
+        if (!nextProfile) throw new Error('The server did not return your student information.');
         setProfile(nextProfile);
-        if (nextProfile) {
-          setFields(profileFields(nextProfile));
-        }
+        setSession((current) => ({
+          ...current,
+          student: { ...current.student, ...nextProfile },
+        }));
       })
       .catch((error) => {
         if (error.name === 'AbortError') return;
@@ -237,99 +229,38 @@ function App() {
   }, [session.status, profileRetry]);
 
   useEffect(() => {
-    if (session.status !== 'authenticated' || activePage !== 'My Information') return undefined;
-    const controller = new AbortController();
-    setLoadingStudentInformation(true);
-    setStudentInformationError('');
-    api.studentInformation(controller.signal)
-      .then(({ student }) => {
-        if (!controller.signal.aborted) setStudentInformation(student);
-      })
-      .catch((error) => {
-        if (error.name === 'AbortError') return;
-        setStudentInformationError(error.message);
-        handleStudentError(error);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadingStudentInformation(false);
-      });
-    return () => controller.abort();
-  }, [session.status, activePage, profileRetry]);
+    if (!profile) return;
+    const firstName = profile.firstName || '';
+    const middleName = profile.middleName || '';
+    const lastName = profile.lastName || '';
+    setNameFirstName(firstName);
+    setNameMiddleName(middleName);
+    setNameLastName(lastName);
+    setNameOriginalFirstName(firstName);
+    setNameOriginalMiddleName(middleName);
+    setNameOriginalLastName(lastName);
+    setNameFieldErrors({});
+  }, [profile?.id, profile?.firstName, profile?.middleName, profile?.lastName]);
 
-  useEffect(() => {
-    if (session.status !== 'authenticated') return undefined;
-    const controller = new AbortController();
-    setLoadingDepartments(true);
-    api.studentDepartments(controller.signal)
-      .then(setDepartments)
-      .catch((error) => {
-        handleStudentError(error);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadingDepartments(false);
-      });
-    return () => controller.abort();
-  }, [session.status]);
-
-  useEffect(() => {
-    if (session.status !== 'authenticated') return undefined;
-    const controller = new AbortController();
-    api.studentDashboard(controller.signal)
-      .then((payload) => setStats(payload?.statistics ?? payload?.stats ?? payload?.data ?? payload))
-      .catch((error) => {
-        handleStudentError(error);
-      });
-    return () => controller.abort();
-  }, [session.status]);
-
-  async function saveAccount(event) {
-    event.preventDefault();
-    if (savingSettings) return;
-    const username = accountUsername.trim();
-    if (!username) {
-      setNotice({ type: 'error', text: t('Enter a username for your student account.') });
-      return;
-    }
-    setSavingSettings(true);
+  async function saveStudentProfile(values) {
+    if (savingProfile) return;
+    setSavingProfile(true);
     setNotice(null);
     try {
-      const refreshed = accountFrom(await api.updateStudentAccount({ username }));
-      setSession((current) => ({ ...current, student: refreshed }));
-      setAccountUsername(refreshed?.username || username);
-      setNotice({ type: 'success', text: t('Your account information has been updated.') });
+      const updated = resource(await api.updateStudentMe(values), 'student');
+      if (!updated) throw new Error('The server did not return your updated student information.');
+      setProfile(updated);
+      setSession((current) => ({
+        ...current,
+        student: { ...current.student, ...updated },
+      }));
+      closeProfileEditor();
+      setNotice({ type: 'success', text: 'Your information has been updated.' });
     } catch (error) {
-      handleStudentError(error);
+      if (error.status === 401 || error.status === 403) handleStudentError(error);
+      throw error;
     } finally {
-      setSavingSettings(false);
-    }
-  }
-
-  async function changePassword(event) {
-    event.preventDefault();
-    if (changingPassword) return;
-    const form = event.currentTarget;
-    const formData = new FormData(form);
-    const currentPassword = String(formData.get('currentPassword') || '');
-    const newPassword = String(formData.get('newPassword') || '');
-    const newPasswordError = passwordLengthError(newPassword);
-    if (newPasswordError) {
-      setNotice({ type: 'error', text: `${t('New password')}: ${t(newPasswordError)}` });
-      return;
-    }
-    if (currentPassword === newPassword) {
-      setNotice({ type: 'error', text: t('Choose a new password different from your current password.') });
-      return;
-    }
-    setChangingPassword(true);
-    setNotice(null);
-    try {
-      await api.changeStudentPassword({ currentPassword, newPassword });
-      form.reset();
-      setNotice({ type: 'success', text: t('Your password has been changed.') });
-    } catch (error) {
-      handleStudentError(error);
-    } finally {
-      setChangingPassword(false);
+      setSavingProfile(false);
     }
   }
 
@@ -337,13 +268,9 @@ function App() {
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      await api.studentLogout();
+      await api.logout();
       setSession({ status: 'signedOut', student: null, error: '' });
       setProfile(null);
-      setStudentInformation(null);
-      setStats(null);
-      setFields(EMPTY_FIELDS);
-      setAccountUsername('');
       setActivePage('Dashboard');
       setSidebarOpen(false);
     } catch (error) {
@@ -353,67 +280,134 @@ function App() {
     }
   }
 
-  function changeField(name, value) {
-    setFields((current) => ({ ...current, [name]: value }));
-    setRegistrationErrors((current) => ({ ...current, [name]: '' }));
+  const nameChangesDetected = nameFirstName.trim() !== nameOriginalFirstName
+    || nameMiddleName.trim() !== nameOriginalMiddleName
+    || nameLastName.trim() !== nameOriginalLastName;
+
+  function updateNameField(field, value) {
+    const values = {
+      firstName: nameFirstName,
+      middleName: nameMiddleName,
+      lastName: nameLastName,
+      [field]: value,
+    };
+    if (field === 'firstName') setNameFirstName(value);
+    if (field === 'middleName') setNameMiddleName(value);
+    if (field === 'lastName') setNameLastName(value);
+    setNameFieldErrors(validateNameFields(values));
+    setNameChangeError('');
+    setNameChangeSuccess(false);
   }
 
-  async function saveRegistration(event) {
-    event.preventDefault();
-    if (saving) return;
-    setNotice(null);
-    if (!profile) {
-      setNotice({ type: 'error', text: t('No existing registration was found for your account. Contact the registrar for assistance.') });
-      setEditingRegistration(false);
-      return;
-    }
-    const errors = {
-      phoneNumber: validPhone(fields.phoneNumber) ? '' : 'Enter a phone number containing 7 to 15 digits.',
-      gender: GENDER_OPTIONS.some((option) => option.value === fields.gender) ? '' : 'Please select M or F.',
-      departmentId: departments.some((item) => String(item.id) === fields.departmentId) ? '' : 'Select a department.',
-      regionName: fields.regionName.trim() ? '' : 'Region is required.',
-      zoneName: fields.zoneName.trim() ? '' : 'Zone is required.',
-      woredaName: fields.woredaName.trim() ? '' : 'Woreda is required.',
-    };
-    setRegistrationErrors(errors);
-    if (Object.values(errors).some(Boolean)) {
-      setNotice({ type: 'error', text: t('Review the highlighted fields and correct them before saving.') });
-      return;
-    }
-
+  async function handleNameSave() {
+    if (savingName) return;
     const values = {
-      phoneNumber: fields.phoneNumber.trim(),
-      gender: fields.gender,
-      departmentId: fields.departmentId,
-      regionName: fields.regionName.trim(),
-      zoneName: fields.zoneName.trim(),
-      woredaName: fields.woredaName.trim(),
+      firstName: nameFirstName.trim(),
+      middleName: nameMiddleName.trim(),
+      lastName: nameLastName.trim(),
     };
-    setSaving(true);
+    const fieldErrors = validateNameFields(values);
+    setNameFieldErrors(fieldErrors);
+    if (Object.values(fieldErrors).some(Boolean)) return;
+
+    setSavingName(true);
+    setNameChangeError('');
     try {
-      const result = await api.updateStudentProfile(values);
-      const savedProfile = resource(result, 'profile');
-      if (!savedProfile) throw new Error('The server did not return the updated registration.');
-      setProfile(savedProfile);
-      setFields(profileFields(savedProfile));
-      setEditingRegistration(false);
-      setProfileError('');
-      setRegistrationErrors({});
-      setNotice({ type: 'success', text: t('Your registration information has been updated.') });
+      const student = resource(await api.updateStudentMeName({
+        ...values,
+        middleName: values.middleName || null,
+      }), 'student');
+      if (!student) throw new Error('The server did not return your student information.');
+      setProfile(student);
+      setSession((current) => ({
+        ...current,
+        student: { ...current.student, ...student },
+      }));
+      setNameFirstName(values.firstName);
+      setNameMiddleName(values.middleName);
+      setNameLastName(values.lastName);
+      setNameOriginalFirstName(values.firstName);
+      setNameOriginalMiddleName(values.middleName);
+      setNameOriginalLastName(values.lastName);
+      setNameChangeSuccess(true);
+      setNameChangeError('');
     } catch (error) {
-      if (error.status === 409) {
-        setRegistrationErrors((current) => ({ ...current, phoneNumber: 'This phone number is already in use.' }));
-        setNotice({ type: 'error', text: t('That phone number is already associated with another student record. Choose a different number.') });
-      } else if (error.status === 400) {
-        const fieldErrors = registrationErrorsFrom(error);
-        setRegistrationErrors((current) => ({ ...current, ...fieldErrors }));
-        setNotice({ type: 'error', text: t(error.message) });
-      } else {
-        handleStudentError(error);
-      }
+      if (error.status === 401 || error.status === 403) handleStudentError(error);
+      const serverFieldErrors = error.details?.fieldErrors || {};
+      if (Object.keys(serverFieldErrors).length) setNameFieldErrors(serverFieldErrors);
+      setNameChangeError(error.message || 'Unable to update your name.');
+      setNameChangeSuccess(false);
     } finally {
-      setSaving(false);
+      setSavingName(false);
     }
+  }
+
+  function handleNameCancel() {
+    setNameFirstName(nameOriginalFirstName);
+    setNameMiddleName(nameOriginalMiddleName);
+    setNameLastName(nameOriginalLastName);
+    setNameFieldErrors({});
+    setNameChangeSuccess(false);
+    setNameChangeError('');
+  }
+
+  function updatePasswordField(field, value) {
+    const values = {
+      currentPassword: passCurrentPassword,
+      newPassword: passNewPassword,
+      confirmPassword: passConfirmPassword,
+      [field]: value,
+    };
+    if (field === 'currentPassword') setPassCurrentPassword(value);
+    if (field === 'newPassword') setPassNewPassword(value);
+    if (field === 'confirmPassword') setPassConfirmPassword(value);
+    setPasswordFieldErrors(validatePasswordFields(values, passwordSubmitted));
+    setPasswordChangeError('');
+    setPasswordChangeSuccess(false);
+  }
+
+  async function handlePasswordSave() {
+    if (savingPassword) return;
+    const values = {
+      currentPassword: passCurrentPassword,
+      newPassword: passNewPassword,
+      confirmPassword: passConfirmPassword,
+    };
+    const fieldErrors = validatePasswordFields(values, true);
+    setPasswordSubmitted(true);
+    setPasswordFieldErrors(fieldErrors);
+    if (Object.keys(fieldErrors).length) return;
+
+    setSavingPassword(true);
+    setPasswordChangeError('');
+    try {
+      await api.updateStudentMePassword(values);
+      setPassCurrentPassword('');
+      setPassNewPassword('');
+      setPassConfirmPassword('');
+      setPasswordFieldErrors({});
+      setPasswordSubmitted(false);
+      setPasswordChangeSuccess(true);
+      setPasswordChangeError('');
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) handleStudentError(error);
+      const serverFieldErrors = error.details?.fieldErrors || {};
+      if (Object.keys(serverFieldErrors).length) setPasswordFieldErrors(serverFieldErrors);
+      setPasswordChangeError(error.message || 'Unable to update password.');
+      setPasswordChangeSuccess(false);
+    } finally {
+      setSavingPassword(false);
+    }
+  }
+
+  function handlePasswordCancel() {
+    setPassCurrentPassword('');
+    setPassNewPassword('');
+    setPassConfirmPassword('');
+    setPasswordFieldErrors({});
+    setPasswordSubmitted(false);
+    setPasswordChangeSuccess(false);
+    setPasswordChangeError('');
   }
 
   if (session.status === 'checking') {
@@ -437,15 +431,27 @@ function App() {
     return <main className="loading-screen"><span className="loader" />{t('Redirecting to sign in')}</main>;
   }
 
-  const studentName = displayName(profile, session.student?.name || session.student?.fullName || session.student?.studentId || session.student?.email || '');
-  const registeredCount = stats?.registeredStudents ?? stats?.registered ?? null;
-  const pendingCount = stats?.pendingStudents ?? stats?.pending ?? null;
-  const totalCount = stats?.totalStudents ?? stats?.total ?? null;
+  const studentName = displayName(profile || session.student);
   const registrationStatus = profileError ? 'Unavailable' : profile?.registrationStatus || profile?.status || (profile ? 'Pending' : 'Not Registered');
   const normalizedStatus = String(registrationStatus).toLowerCase();
-  const registered = normalizedStatus.includes('register')
-    && !normalizedStatus.includes('not')
-    && !normalizedStatus.includes('unregister');
+  const registered = ['active', 'approved'].includes(normalizedStatus)
+    || (normalizedStatus.includes('register')
+      && !normalizedStatus.includes('not')
+      && !normalizedStatus.includes('unregister'));
+
+  function renderMyInformationPanel() {
+    return (
+      <section className="panel registration-panel" aria-labelledby="student-information-title">
+        <header className="panel-heading student-my-information-heading">
+          <div><UserRound size={20} /><h2 id="student-information-title">{t('My Information')}</h2></div>
+          <button type="button" className="student-my-information-edit" onClick={() => openProfileEditor()} disabled={!profile}>
+            <UserRoundPen size={16} />{t('Edit')}
+          </button>
+        </header>
+        <StudentInformationView student={profile || {}} onAddMissing={openProfileEditor} hideAccountIdentifiers />
+      </section>
+    );
+  }
 
   return (
     <div className={`app-shell ${sidebarOpen ? 'navigation-open' : ''}`}>
@@ -458,7 +464,7 @@ function App() {
         <p className="sidebar-caption">{t('STUDENT PORTAL')}</p>
         <nav className="side-nav" aria-label={t('Student navigation')}>
           {NAV_ITEMS.map(({ label, icon: Icon }) => (
-            <button key={label} className={`nav-item ${activePage === label ? 'active' : ''}`} aria-current={activePage === label ? 'page' : undefined} onClick={() => { setActivePage(label); setEditingRegistration(false); setNotice(null); setSidebarOpen(false); }}>
+            <button key={label} className={`nav-item ${activePage === label ? 'active' : ''}`} aria-current={activePage === label ? 'page' : undefined} onClick={() => { setActivePage(label); setNotice(null); setSidebarOpen(false); }}>
               <Icon size={19} /><span>{t(label)}</span>
             </button>
           ))}
@@ -472,7 +478,7 @@ function App() {
           <button className="menu-toggle" type="button" aria-label={t(sidebarOpen ? 'Close navigation menu' : 'Open navigation menu')} aria-controls="student-navigation" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((open) => !open)}><Menu size={21} /></button>
           <div className="topbar-page-title"><span>{t('Student portal')}</span><strong>{t(activePage)}</strong></div>
           <div className="topbar-actions">
-            <div className="welcome-user"><span className="top-avatar"><UserRound size={20} /></span><span><strong>{studentName ? `${t('Welcome')}, ${studentName}` : t('Welcome')}</strong><small>{session.student?.studentId || session.student?.email || ''}</small></span></div>
+            <div className="welcome-user"><span className="top-avatar"><UserRound size={20} /></span><span><strong>{studentName ? `${t('Welcome')}, ${studentName}` : t('Welcome')}</strong></span></div>
           </div>
         </header>
 
@@ -486,12 +492,6 @@ function App() {
 
           {activePage === 'Dashboard' && (
             <div className="dashboard-layout">
-              <section className="stats-grid" aria-label={t('Student statistics')}>
-                <StatCard label={t('Total Students')} value={totalCount} icon={UsersRound} tone="blue" />
-                <StatCard label={t('Registered')} value={registeredCount} icon={CheckCircle2} tone="green" />
-                <StatCard label={t('Pending')} value={pendingCount} icon={Clock3} tone="amber" />
-              </section>
-
               <section className="panel status-panel">
                 <header className="panel-heading"><CheckCircle2 size={20} /><h2>{t('Registration Status')}</h2></header>
                 {profileError ? (
@@ -506,176 +506,160 @@ function App() {
                   </div>
                 )}
               </section>
-
-              <section className="panel registration-meta">
-                <header className="panel-heading"><School size={20} /><h2>{t('Registration Details')}</h2></header>
-                <div className="registration-meta-content">
-                  <div><span>{t('Registration date')}</span><strong>{formatDate(profile?.registrationDate || profile?.registeredAt || profile?.createdAt)}</strong></div>
-                  <div><span>{t('Student account')}</span><strong>{session.student?.studentId || session.student?.email || '—'}</strong></div>
-                </div>
-              </section>
-
             </div>
           )}
 
           {activePage === 'My Information' && (
-            <section className="panel registration-panel" aria-labelledby="student-information-title">
-              <header className="panel-heading"><UserRound size={20} /><h2 id="student-information-title">{t('My Information')}</h2></header>
-              {loadingStudentInformation ? (
-                <div className="registration-empty"><span className="loader" />{t('Loading your information…')}</div>
-              ) : studentInformationError ? (
-                <div className="registration-empty error-state" role="alert">
-                  <span>{t(studentInformationError)}</span>
-                  <button className="secondary-button" onClick={() => setProfileRetry((attempt) => attempt + 1)}>{t('Retry')}</button>
-                </div>
-              ) : !studentInformation ? (
-                <div className="registration-empty">{t('Student information is unavailable.')}</div>
-              ) : (
-                <div className="registration-view-grid">
-                  <InformationDetail label="First Name" value={studentInformation.firstName} />
-                  <InformationDetail label="Last Name" value={studentInformation.lastName} />
-                  <InformationDetail label="Gender" value={t(genderLabel(studentInformation.gender))} />
-                  <InformationDetail label="Phone Number" value={studentInformation.phoneNumber} />
-                  <InformationDetail label="Year Level" value={studentInformation.yearLevel} />
-                  <InformationDetail label="Department" value={studentInformation.department?.name || studentInformation.departmentName} />
-                  <InformationDetail label="Region" value={studentInformation.region?.name || studentInformation.regionName} />
-                  <InformationDetail label="Zone" value={studentInformation.zone?.name || studentInformation.zoneName} />
-                  <InformationDetail label="Woreda" value={studentInformation.woreda?.name || studentInformation.woredaName} />
-                  <InformationDetail label="Account Status" value={studentInformation.isActive === false ? 'Inactive' : 'Active'} />
-                  <InformationDetail label="Registration Date" value={studentInformation.registrationDate ? formatDate(studentInformation.registrationDate) : null} />
-                </div>
-              )}
-            </section>
-          )}
-
-          {activePage === 'My Registration' && (
-            <section className="panel registration-panel">
-              <header className="panel-heading"><UserRoundPen size={20} /><h2>{t(editingRegistration ? 'Edit My Registration' : 'View My Registration')}</h2></header>
+            <section className="student-my-information-page">
               {loadingProfile ? (
-                <div className="registration-empty"><span className="loader" />{t('Loading your registration…')}</div>
+                <section className="panel registration-empty"><span className="loader" />{t('Loading your information…')}</section>
               ) : profileError ? (
-                <div className="registration-empty error-state" role="alert">
+                <section className="panel registration-empty error-state" role="alert">
                   <span>{t(profileError)}</span>
-                  <button className="secondary-button" onClick={() => setProfileRetry((attempt) => attempt + 1)}>{t('Retry loading registration')}</button>
-                </div>
+                  <button className="secondary-button" onClick={() => setProfileRetry((attempt) => attempt + 1)}>{t('Retry')}</button>
+                </section>
               ) : !profile ? (
-                <div className="registration-empty">{t('No registration record was found for your student account. Contact the registrar for assistance.')}</div>
-              ) : editingRegistration ? (
-                <form className="registration-form" onSubmit={saveRegistration} noValidate>
-                  <div className="form-grid">
-                    <Field label="First Name"><input autoComplete="given-name" maxLength="80" value={fields.firstName} readOnly /></Field>
-                    <Field label="Last Name"><input autoComplete="family-name" maxLength="80" value={fields.lastName} readOnly /></Field>
-                    <Field label="Phone Number" error={registrationErrors.phoneNumber}><input type="tel" autoComplete="tel" inputMode="tel" maxLength="24" value={fields.phoneNumber} onChange={(event) => changeField('phoneNumber', event.target.value)} pattern="[+()0-9. -]{7,24}" title={t('Enter a phone number containing 7 to 15 digits.')} aria-invalid={Boolean(registrationErrors.phoneNumber)} required /></Field>
-                    <fieldset className={`form-field form-radio-field ${registrationErrors.gender ? 'has-error' : ''}`} aria-invalid={Boolean(registrationErrors.gender)} aria-describedby={registrationErrors.gender ? 'field-error-gender' : undefined}>
-                      <legend>{t('Gender')}<b aria-hidden="true">*</b></legend>
-                      <div className="form-radio-options">
-                        {GENDER_OPTIONS.map(({ value }) => (
-                          <label key={value}>
-                            <input type="radio" name="gender" value={value} checked={fields.gender === value} required onChange={(event) => changeField('gender', event.target.value)} />
-                            {value}
-                          </label>
-                        ))}
-                      </div>
-                      {registrationErrors.gender && <small id="field-error-gender" className="field-error">{t(registrationErrors.gender)}</small>}
-                    </fieldset>
-                    <Field label="Department" error={registrationErrors.departmentId}><SelectField value={fields.departmentId} onChange={(value) => changeField('departmentId', value)} disabled={loadingDepartments} placeholder={loadingDepartments ? 'Loading departments…' : 'Select Your Department'} items={departments} invalid={Boolean(registrationErrors.departmentId)} /></Field>
-                    <Field label="Region" error={registrationErrors.regionName}><input type="text" maxLength="100" value={fields.regionName} onChange={(event) => changeField('regionName', event.target.value)} aria-invalid={Boolean(registrationErrors.regionName)} required /></Field>
-                    <Field label="Zone" error={registrationErrors.zoneName}><input type="text" maxLength="100" value={fields.zoneName} onChange={(event) => changeField('zoneName', event.target.value)} aria-invalid={Boolean(registrationErrors.zoneName)} required /></Field>
-                    <Field label="Woreda" error={registrationErrors.woredaName}><input type="text" maxLength="100" value={fields.woredaName} onChange={(event) => changeField('woredaName', event.target.value)} aria-invalid={Boolean(registrationErrors.woredaName)} required /></Field>
-                  </div>
-                  <div className="form-footer"><p>{t('Update only your own registration. Registration status is managed by the university.')}</p><div className="registration-actions"><button className="secondary-button" type="button" onClick={() => { setFields(profileFields(profile)); setEditingRegistration(false); setNotice(null); }}>{t('Cancel')}</button><button className="primary-button submit-button" type="submit" disabled={saving || loadingDepartments}><CheckCircle2 size={17} />{saving ? t('Saving…') : t('Save Changes')}</button></div></div>
-                </form>
+                <section className="panel registration-empty">{t('Student information is unavailable.')}</section>
               ) : (
-                <div className="registration-view">
-                  <div className="registration-view-grid">
-                    <Detail label="First Name" value={profile.firstName} />
-                    <Detail label="Last Name" value={profile.lastName} />
-                    <Detail label="Gender" value={t(genderLabel(profile.gender))} />
-                    <Detail label="Phone Number" value={profile.phoneNumber} />
-                    <Detail label="Department" value={departmentName(profile)} />
-                    <Detail label="Region" value={locationName(profile, 'region')} />
-                    <Detail label="Zone" value={locationName(profile, 'zone')} />
-                    <Detail label="Woreda" value={locationName(profile, 'woreda')} />
-                  </div>
-                  <div className="registration-view-footer"><button className="primary-button" onClick={() => { setFields(profileFields(profile)); setRegistrationErrors({}); setEditingRegistration(true); setNotice(null); }}><UserRoundPen size={16} />{t('Edit My Registration')}</button></div>
-                </div>
+                renderMyInformationPanel()
               )}
             </section>
           )}
 
           {activePage === 'Settings' && (
-            <section className="panel settings-panel">
-              <header className="panel-heading"><Settings size={20} /><h2>{t('Settings')}</h2></header>
-              <div className="settings-content">
-                <section className="settings-section">
-                  <h3>{t('Account information')}</h3>
-                  <p>{t('Update the username associated with your signed-in account.')}</p>
-                  <form className="settings-form" onSubmit={saveAccount}>
-                    <label className="form-field"><span>{t('Username')}<b aria-hidden="true">*</b></span><input type="text" autoComplete="username" maxLength={80} value={accountUsername} onChange={(event) => setAccountUsername(event.target.value)} required /></label>
-                    <div className="settings-form-actions">
-                      <button className="primary-button" type="submit" disabled={savingSettings}>{savingSettings ? t('Saving…') : t('Save account information')}</button>
-                      <button className="secondary-button" type="button" onClick={() => { setAccountUsername(session.student?.username || ''); setNotice(null); }} disabled={savingSettings}>{t('Cancel')}</button>
-                    </div>
-                  </form>
-                </section>
-                <section className="settings-section">
-                  <h3>{t('Change password')}</h3>
-                  <p>{t('Choose a password with at least 12 characters and no more than 72 UTF-8 bytes.')}</p>
-                  <form className="settings-form" onSubmit={changePassword}>
-                    <label className="form-field"><span>{t('Current password')}<b aria-hidden="true">*</b></span><PasswordField name="currentPassword" label="Current password" autoComplete="current-password" required /></label>
-                    <label className="form-field"><span>{t('New password')}<b aria-hidden="true">*</b></span><PasswordField name="newPassword" label="New password" autoComplete="new-password" minLength={12} required /></label>
-                    <div className="settings-form-actions">
-                      <button className="primary-button" type="submit" disabled={changingPassword}>{changingPassword ? t('Updating…') : t('Change password')}</button>
-                      <button className="secondary-button" type="button" onClick={(event) => { event.currentTarget.form.reset(); setNotice(null); }} disabled={changingPassword}>{t('Cancel')}</button>
-                    </div>
-                  </form>
-                </section>
-                <section className="settings-section account-settings">
-                  <h3>{t('Account settings')}</h3>
-                  <p>Mekdela Amba Campus Gubae · መቅደላ አምባ ግቢ ጉባኤ · {departmentName(profile)}</p>
-                  <button className="secondary-button" onClick={() => setActivePage('My Registration')}><UserRoundPen size={16} />{t('Update student information')}</button>
-                </section>
-              </div>
-            </section>
+            <div className="student-settings-page">
+              <section className="panel student-settings-card">
+                <h2>{t('Account Information')}</h2>
+                <dl className="student-account-settings">
+                  <div><dt>{t('Full Name')}</dt><dd>{profile ? displayName(profile) : t('Not provided')}</dd></div>
+                  <div><dt>{t('Department')}</dt><dd>{profile ? departmentName(profile) : '—'}</dd></div>
+                  <div><dt>{t('Account Status')}</dt><dd>{profile?.isActive === true ? t('Active') : profile?.isActive === false ? t('Inactive') : t('Not provided')}</dd></div>
+                  {profile?.firstName && <div><dt>{t('Sign in with')}</dt><dd>{profile.firstName}</dd></div>}
+                </dl>
+              </section>
+
+              <section className="panel student-settings-card">
+                <h2>{t('Change Name')}</h2>
+                <form onSubmit={(event) => { event.preventDefault(); handleNameSave(); }}>
+                  <div className="student-settings-fields">
+                    <label className="form-field">
+                      <span>{t('First Name')}</span>
+                      <input
+                        autoComplete="given-name"
+                        value={nameFirstName}
+                        onChange={(event) => updateNameField('firstName', event.target.value)}
+                        maxLength={100}
+                        disabled={!profile || savingName}
+                        aria-invalid={Boolean(nameFieldErrors.firstName)}
+                      />
+                      <small className="settings-field-note">{t('You will sign in with this first name.')}</small>
+                      {fieldErrorText(nameFieldErrors, 'firstName') && <span className="form-field-error" role="alert">{t(fieldErrorText(nameFieldErrors, 'firstName'))}</span>}
+                    </label>
+                    <label className="form-field">
+                      <span>{t('Middle Name')}</span>
+                      <input
+                        autoComplete="additional-name"
+                        value={nameMiddleName}
+                        onChange={(event) => updateNameField('middleName', event.target.value)}
+                        maxLength={100}
+                        disabled={!profile || savingName}
+                        aria-invalid={Boolean(nameFieldErrors.middleName)}
+                      />
+                      {fieldErrorText(nameFieldErrors, 'middleName') && <span className="form-field-error" role="alert">{t(fieldErrorText(nameFieldErrors, 'middleName'))}</span>}
+                    </label>
+                    <label className="form-field">
+                      <span>{t('Last Name')}</span>
+                      <input
+                        autoComplete="family-name"
+                        value={nameLastName}
+                        onChange={(event) => updateNameField('lastName', event.target.value)}
+                        maxLength={100}
+                        disabled={!profile || savingName}
+                        aria-invalid={Boolean(nameFieldErrors.lastName)}
+                      />
+                      {fieldErrorText(nameFieldErrors, 'lastName') && <span className="form-field-error" role="alert">{t(fieldErrorText(nameFieldErrors, 'lastName'))}</span>}
+                    </label>
+                  </div>
+                  <div className="student-settings-actions">
+                    <button className="primary-button" type="submit" disabled={!profile || savingName || !nameChangesDetected || Object.values(nameFieldErrors).some(Boolean)}>
+                      {savingName ? t('Saving…') : t('Save Changes')}
+                    </button>
+                    <button className="secondary-button" type="button" onClick={handleNameCancel} disabled={savingName}>{t('Cancel')}</button>
+                  </div>
+                </form>
+                {nameChangeSuccess && <p className="settings-feedback success-notice" role="status">{t('Name updated successfully.')}</p>}
+                {nameChangeError && <p className="settings-feedback error-notice" role="alert">{t(nameChangeError)}</p>}
+              </section>
+
+              <section className="panel student-settings-card">
+                <h2>{t('Change Password')}</h2>
+                <form onSubmit={(event) => { event.preventDefault(); handlePasswordSave(); }}>
+                  <div className="student-settings-fields password-fields">
+                    <label className="form-field">
+                      <span>{t('Current Password')}</span>
+                      <PasswordField
+                        name="currentPassword"
+                        label="Current Password"
+                        autoComplete="current-password"
+                        value={passCurrentPassword}
+                        onChange={(event) => updatePasswordField('currentPassword', event.target.value)}
+                        disabled={!profile || savingPassword}
+                        aria-invalid={Boolean(passwordFieldErrors.currentPassword)}
+                      />
+                      {fieldErrorText(passwordFieldErrors, 'currentPassword') && <span className="form-field-error" role="alert">{t(fieldErrorText(passwordFieldErrors, 'currentPassword'))}</span>}
+                    </label>
+                    <label className="form-field">
+                      <span>{t('New Password')}</span>
+                      <PasswordField
+                        name="newPassword"
+                        label="New Password"
+                        autoComplete="new-password"
+                        value={passNewPassword}
+                        onChange={(event) => updatePasswordField('newPassword', event.target.value)}
+                        disabled={!profile || savingPassword}
+                        aria-invalid={Boolean(passwordFieldErrors.newPassword)}
+                      />
+                      {fieldErrorText(passwordFieldErrors, 'newPassword') && <span className="form-field-error" role="alert">{t(fieldErrorText(passwordFieldErrors, 'newPassword'))}</span>}
+                    </label>
+                    <label className="form-field">
+                      <span>{t('Confirm New Password')}</span>
+                      <PasswordField
+                        name="confirmPassword"
+                        label="Confirm New Password"
+                        autoComplete="new-password"
+                        value={passConfirmPassword}
+                        onChange={(event) => updatePasswordField('confirmPassword', event.target.value)}
+                        disabled={!profile || savingPassword}
+                        aria-invalid={Boolean(passwordFieldErrors.confirmPassword)}
+                      />
+                      {fieldErrorText(passwordFieldErrors, 'confirmPassword') && <span className="form-field-error" role="alert">{t(fieldErrorText(passwordFieldErrors, 'confirmPassword'))}</span>}
+                    </label>
+                  </div>
+                  <div className="student-settings-actions">
+                    <button className="primary-button" type="submit" disabled={!profile || savingPassword}>
+                      {savingPassword ? t('Updating…') : t('Update Password')}
+                    </button>
+                    <button className="secondary-button" type="button" onClick={handlePasswordCancel} disabled={savingPassword}>{t('Cancel')}</button>
+                  </div>
+                </form>
+                {passwordChangeSuccess && <p className="settings-feedback success-notice" role="status">{t('Password changed')}</p>}
+                {passwordChangeError && <p className="settings-feedback error-notice" role="alert">{t(passwordChangeError)}</p>}
+              </section>
+            </div>
           )}
 
+          {profileEditorOpen && profile && (
+            <StudentInformationEditor
+              student={profile}
+              focusField={profileFocusField}
+              saving={savingProfile}
+              onCancel={closeProfileEditor}
+              onSave={saveStudentProfile}
+            />
+          )}
         </div>
       </main>
     </div>
-  );
-}
-
-function StatCard({ label, value, icon: Icon, tone }) {
-  return <article className={`stat-card ${tone}`}><Icon size={30} /><div><span>{label}</span><strong>{value == null ? '—' : Number(value).toLocaleString()}</strong></div></article>;
-}
-
-function Field({ label, error, children }) {
-  const { t } = useTranslation();
-  const errorId = `field-error-${label.toLowerCase().replaceAll(' ', '-')}`;
-  const control = error ? React.cloneElement(children, { 'aria-describedby': errorId }) : children;
-  return <label className={`form-field ${error ? 'has-error' : ''}`}><span>{t(label)}<b aria-hidden="true">*</b></span>{control}{error && <small id={errorId} className="field-error">{t(error)}</small>}</label>;
-}
-
-function Detail({ label, value }) {
-  const { t } = useTranslation();
-  return <div className="registration-detail"><span>{t(label)}</span><strong>{value || '—'}</strong></div>;
-}
-
-function InformationDetail({ label, value }) {
-  const { t } = useTranslation();
-  return <div className="registration-detail"><span>{t(label)}</span><strong>{value == null || value === '' ? t('Not provided') : value}</strong></div>;
-}
-
-function SelectField({ value, onChange, disabled, placeholder, items, invalid = false, ...accessibility }) {
-  const { t } = useTranslation();
-  return (
-    <span className="select-control">
-      <select value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} aria-invalid={invalid} required {...accessibility}>
-        <option value="">{t(placeholder)}</option>
-        {items.map((item) => <option key={item.id} value={item.id} disabled={item.isActive === false && String(item.id) !== String(value)}>{item.name}{item.isActive === false ? ` (${t('Inactive')})` : ''}</option>)}
-      </select>
-      <ChevronDown size={16} />
-    </span>
   );
 }
 

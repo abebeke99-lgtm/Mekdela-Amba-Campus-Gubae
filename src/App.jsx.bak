@@ -1,0 +1,552 @@
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock3,
+  GraduationCap,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Settings,
+  ShieldCheck,
+  UserRound,
+  UserRoundPen,
+  X,
+} from 'lucide-react';
+import { api } from './services/api.js';
+import StudentInformationView from './components/StudentInformationView.jsx';
+import StudentInformationEditor from './components/StudentInformationEditor.jsx';
+import { useTranslation } from './i18n/TranslationProvider.jsx';
+
+const NAV_ITEMS = [
+  { label: 'Dashboard', icon: LayoutDashboard },
+  { label: 'My Information', icon: UserRound },
+  { label: 'Settings', icon: Settings },
+];
+
+function resource(payload, key) {
+  if (payload && Object.hasOwn(payload, key)) return payload[key];
+  if (payload?.data && Object.hasOwn(payload.data, key)) return payload.data[key];
+  if (payload && Object.hasOwn(payload, 'data')) return payload.data;
+  return payload;
+}
+
+function accountFrom(payload) {
+  if (payload && Object.hasOwn(payload, 'user')) return payload.user;
+  return payload?.student ?? payload?.user ?? payload?.account ?? payload?.data ?? payload;
+}
+
+function hasStudentRole(student) {
+  const role = String(student?.role || '').toLowerCase();
+  return role === 'student';
+}
+
+function displayName(profile, fallback = '') {
+  const firstName = profile?.firstName || '';
+  const middleName = profile?.middleName || '';
+  const lastName = profile?.lastName || '';
+  return [firstName, middleName, lastName].filter(Boolean).join(' ') || fallback;
+}
+
+function departmentName(profile) {
+  return profile?.department?.name || profile?.departmentName || '—';
+}
+
+function displayStatus(status) {
+  return String(status || 'Pending').replaceAll('_', ' ');
+}
+
+function App() {
+  const { t } = useTranslation();
+  const [session, setSession] = useState({ status: 'checking', student: null, error: '' });
+  const [activePage, setActivePage] = useState('Dashboard');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [profile, setProfile] = useState(null);
+  const [loadingProfile, setLoadingProfile] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [profileRetry, setProfileRetry] = useState(0);
+  const [profileEditorOpen, setProfileEditorOpen] = useState(false);
+  const [profileFocusField, setProfileFocusField] = useState(null);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const [nameFirstName, setNameFirstName] = useState('');
+  const [nameMiddleName, setNameMiddleName] = useState('');
+  const [nameLastName, setNameLastName] = useState('');
+  const [nameOriginalFirstName, setNameOriginalFirstName] = useState('');
+  const [nameOriginalMiddleName, setNameOriginalMiddleName] = useState('');
+  const [nameOriginalLastName, setNameOriginalLastName] = useState('');
+  const [nameChangesDetected, setNameChangesDetected] = useState(false);
+  const [savingName, setSavingName] = useState(false);
+  const [nameChangeSuccess, setNameChangeSuccess] = useState(false);
+  const [nameChangeError, setNameChangeError] = useState('');
+  const [passCurrentPassword, setPassCurrentPassword] = useState('');
+  const [passNewPassword, setPassNewPassword] = useState('');
+  const [passConfirmPassword, setPassConfirmPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordChangeSuccess, setPasswordChangeSuccess] = useState(false);
+  const [passwordChangeError, setPasswordChangeError] = useState('');
+
+  function handleStudentError(error) {
+    if (error.name === 'AbortError') return;
+    if (error.status === 401 || error.status === 403) {
+      setProfile(null);
+      setNotice(null);
+      setSession({
+        status: error.status === 401 ? 'signedOut' : 'forbidden',
+        student: null,
+        error: error.status === 401
+          ? 'Your student session has expired. Sign in again.'
+          : 'Your account is not authorized to access this student portal.',
+      });
+      return;
+    }
+    setNotice({ type: 'error', text: error.message });
+  }
+
+  function openProfileEditor(field = null) {
+    setProfileFocusField(field);
+    setProfileEditorOpen(true);
+  }
+
+  function closeProfileEditor() {
+    setProfileEditorOpen(false);
+    setProfileFocusField(null);
+  }
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    api.currentUser(controller.signal)
+      .then((payload) => {
+        if (active) {
+          const student = accountFrom(payload);
+          if (!student) {
+            setSession({ status: 'signedOut', student: null, error: '' });
+          } else if (hasStudentRole(student)) {
+            setSession({ status: 'authenticated', student, error: '' });
+          } else {
+            setSession({ status: 'forbidden', student: null, error: 'This account is not authorized to access the student portal.' });
+          }
+        }
+      })
+      .catch((error) => {
+        if (active && error.name !== 'AbortError') {
+          setSession({
+            status: error.status === 403 ? 'forbidden' : 'signedOut',
+            student: null,
+            error: error.status === 401 ? '' : error.status === 403 ? 'Your account is not authorized to access this student portal.' : error.message,
+          });
+        }
+      });
+    return () => { active = false; controller.abort(); };
+  }, []);
+
+  useEffect(() => {
+    if (session.status === 'signedOut') window.location.replace('/login');
+  }, [session.status]);
+
+  useEffect(() => {
+    if (!sidebarOpen) return undefined;
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') setSidebarOpen(false);
+    }
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [sidebarOpen]);
+
+  useEffect(() => {
+    if (session.status !== 'authenticated') return undefined;
+    const controller = new AbortController();
+    setLoadingProfile(true);
+    setProfileError('');
+    api.studentMe(controller.signal)
+      .then((payload) => {
+        const nextProfile = resource(payload, 'student');
+        if (!nextProfile) throw new Error('The server did not return your student information.');
+        setProfile(nextProfile);
+        setSession((current) => ({
+          ...current,
+          student: { ...current.student, ...nextProfile },
+        }));
+      })
+      .catch((error) => {
+        if (error.name === 'AbortError') return;
+        setProfileError(error.message);
+        handleStudentError(error);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingProfile(false);
+      });
+    return () => controller.abort();
+  }, [session.status, profileRetry]);
+
+  async function saveStudentProfile(values) {
+    if (savingProfile) return;
+    setSavingProfile(true);
+    setNotice(null);
+    try {
+      const updated = resource(await api.updateStudentMe(values), 'student');
+      if (!updated) throw new Error('The server did not return your updated student information.');
+      setProfile(updated);
+      setSession((current) => ({
+        ...current,
+        student: { ...current.student, ...updated },
+      }));
+      closeProfileEditor();
+      setNotice({ type: 'success', text: 'Your information has been updated.' });
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) handleStudentError(error);
+      throw error;
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
+  async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await api.logout();
+      setSession({ status: 'signedOut', student: null, error: '' });
+      setProfile(null);
+      setActivePage('Dashboard');
+      setSidebarOpen(false);
+    } catch (error) {
+      handleStudentError(error);
+    } finally {
+      setLoggingOut(false);
+    }
+  }
+
+  function nameChangesDetectedEffect() {
+    const firstNameChanged = nameFirstName !== nameOriginalFirstName;
+    const middleNameChanged = nameMiddleName !== nameOriginalMiddleName;
+    const lastNameChanged = nameLastName !== nameOriginalLastName;
+    setNameChangesDetected(firstNameChanged || middleNameChanged || lastNameChanged);
+  }
+
+  useEffect(() => {
+    nameChangesDetectedEffect();
+  }, [nameFirstName, nameMiddleName, nameLastName]);
+
+  async function handleNameSave() {
+    if (savingName) return;
+    setSavingName(true);
+    setNotice(null);
+    try {
+      const { firstName, middleName, lastName } = {
+        firstName: nameFirstName.trim(),
+        middleName: nameMiddleName?.trim() || null,
+        lastName: nameLastName.trim(),
+      };
+      const updated = resource(await api.updateStudentMeName({ firstName, middleName, lastName }),  student);
+      const student = api.resource(updated, 'student');
+      if (!student) throw new Error('The server did not return your student information.');
+      setProfile(updated);
+      setSession((current) => ({
+        ...current,
+        student: { ...current.student, ...updated },
+      }));
+      setNameChangeSuccess(true);
+      setNameChangeError('');
+      setNotice({ type: 'success', text: 'Name updated successfully.' });
+      // Update the notice to clear after a timeout
+      const timeout = setTimeout(() => setNameChangeSuccess(false), 5000);
+      return;
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) handleStudentError(error);
+      setNameChangeError(error.message || 'Unable to update your name.');
+      setNameChangeSuccess(false);
+    } finally {
+      setSavingName(false);
+    }
+  }
+
+  function handleNameCancel() {
+    setNameFirstName(nameOriginalFirstName);
+    setNameMiddleName(nameOriginalMiddleName);
+    setNameLastName(nameOriginalLastName);
+    setNameChangeSuccess(false);
+    setNameChangeError('');
+    setNotice(null);
+  }
+
+  async function handlePasswordSave() {
+    if (savingPassword) return;
+    setSavingPassword(true);
+    setNotice(null);
+    try {
+      const updated = await api.updateStudentMePassword({
+        currentPassword: passCurrentPassword,
+        newPassword: passNewPassword,
+        confirmPassword: passConfirmPassword,
+      });
+      const student = api.resource(updated, 'student');
+      if (!student) throw new Error('The server did not return your student information.');
+      setProfile(updated);
+      setSession((current) => ({
+        ...current,
+        student: { ...current.student, ...updated },
+      }));
+      setPassCurrentPassword('');
+      setPassNewPassword('');
+      setPassConfirmPassword('');
+      setPasswordChangeSuccess(true);
+      setPasswordChangeError('');
+      setNotice({ type: 'success', text: 'Password changed.' });
+      const timeout = setTimeout(() => setPasswordChangeSuccess(false), 5000);
+      return;
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) handleStudentError(error);
+      setPasswordChangeError(error.message || 'Unable to update password.');
+      setPasswordChangeSuccess(false);
+    } finally {
+      setSavingPassword(false);
+    }
+  }
+
+  function handlePasswordCancel() {
+    setPassCurrentPassword('');
+    setPassNewPassword('');
+    setPassConfirmPassword('');
+    setPasswordChangeSuccess(false);
+    setPasswordChangeError('');
+    setNotice(null);
+  }
+
+  if (session.status === 'checking') {
+    return <main className="loading-screen"><span className="loader" />{t('Checking student session')}</main>;
+  }
+
+  if (session.status === 'forbidden') {
+    return (
+      <main className="login-screen">
+        <section className="login-card">
+          <div className="login-brand"><img src="/mkau-logo.webp" alt="Mekdela Amba Campus Gubae | መቅደላ አምባ ግቢ ጉባኤ logo" /><span><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>Student Registration System</small></span></div>
+          <h1>{t('Access denied')}</h1>
+          <p className="login-description" role="alert">{t(session.error)}</p>
+          <button className="secondary-button" onClick={handleLogout} disabled={loggingOut}>{loggingOut ? t('Signing out…') : t('Sign out')}</button>
+        </section>
+      </main>
+    );
+  }
+
+  if (session.status === 'signedOut' || session.status === 'signingIn') {
+    return <main className="loading-screen"><span className="loader" />{t('Redirecting to sign in')}</main>;
+  }
+
+  const studentName = displayName(profile || session.student, session.student?.username || '');
+  const registrationStatus = profileError ? 'Unavailable' : profile?.registrationStatus || profile?.status || (profile ? 'Pending' : 'Not Registered');
+  const normalizedStatus = String(registrationStatus).toLowerCase();
+  const registered = ['active', 'approved'].includes(normalizedStatus)
+    || (normalizedStatus.includes('register')
+      && !normalizedStatus.includes('not')
+      && !normalizedStatus.includes('unregister'));
+
+  function renderMyInformationPanel() {
+    return (
+      <section className="panel registration-panel" aria-labelledby="student-information-title">
+        <header className="panel-heading student-my-information-heading">
+          <div><UserRound size={20} /><h2 id="student-information-title">{t('My Information')}</h2></div>
+          <button type="button" className="student-my-information-edit" onClick={() => openProfileEditor()} disabled={!profile}>
+            <UserRoundPen size={16} />{t('Edit')}
+          </button>
+        </header>
+        <StudentInformationView student={profile || {}} onAddMissing={openProfileEditor} />
+      </section>
+    );
+  }
+
+  return (
+    <div className={`app-shell ${sidebarOpen ? 'navigation-open' : ''}`}>
+      {sidebarOpen && <button className="navigation-backdrop" aria-label={t('Close navigation')} onClick={() => setSidebarOpen(false)} />}
+      <aside className="sidebar" id="student-navigation">
+        <a className="brand" href="#dashboard" onClick={(event) => { event.preventDefault(); setActivePage('Dashboard'); setSidebarOpen(false); }}>
+          <span className="brand-mark"><GraduationCap size={26} /></span>
+          <span className="brand-copy"><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>{t('Student Management System')}</small></span>
+        </a>
+        <p className="sidebar-caption">{t('STUDENT PORTAL')}</p>
+        <nav className="side-nav" aria-label={t('Student navigation')}>
+          {NAV_ITEMS.map(({ label, icon: Icon }) => (
+            <button key={label} className={`nav-item ${activePage === label ? 'active' : ''}`} aria-current={activePage === label ? 'page' : undefined} onClick={() => { setActivePage(label); setNotice(null); setSidebarOpen(false); }}>
+              <Icon size={19} /><span>{t(label)}</span>
+            </button>
+          ))}
+          <button className="nav-item logout-item" onClick={handleLogout} disabled={loggingOut}><LogOut size={19} /><span>{loggingOut ? t('Logging out…') : t('Logout')}</span></button>
+        </nav>
+        <div className="sidebar-footer"><ShieldCheck size={16} /><span>{t('Secure student portal')}</span></div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <button className="menu-toggle" type="button" aria-label={t(sidebarOpen ? 'Close navigation menu' : 'Open navigation menu')} aria-controls="student-navigation" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((open) => !open)}><Menu size={21} /></button>
+          <div className="topbar-page-title"><span>{t('Student portal')}</span><strong>{t(activePage)}</strong></div>
+          <div className="topbar-actions">
+            <div className="welcome-user"><span className="top-avatar"><UserRound size={20} /></span><span><strong>{studentName ? `${t('Welcome')}, ${studentName}` : t('Welcome')}</strong><small>{profile?.studentId || profile?.id || session.student?.id || ''}</small></span></div>
+          </div>
+        </header>
+
+        <div className="page-content">
+          <section className="student-page-intro">
+            <div><p>{t(activePage === 'Dashboard' ? 'YOUR UNIVERSITY PROFILE' : 'STUDENT PORTAL')}</p><h1>{t(activePage === 'Dashboard' ? 'Registration overview' : activePage)}</h1><span>{t(activePage === 'Dashboard' ? 'Your registration status and account information at a glance.' : 'Manage your student information securely.')}</span></div>
+            <span className="student-page-intro-icon"><GraduationCap size={23} /></span>
+          </section>
+
+          {notice && <div className={`notice ${notice.type}-notice`} role={notice.type === 'error' ? 'alert' : 'status'}><span>{t(notice.text)}</span><button aria-label={t('Dismiss message')} onClick={() => setNotice(null)}><X size={16} /></button></div>}
+
+          {activePage === 'Dashboard' && (
+            <div className="dashboard-layout">
+              <section className="panel status-panel">
+                <header className="panel-heading"><CheckCircle2 size={20} /><h2>{t('Registration Status')}</h2></header>
+                {profileError ? (
+                  <div className="status-message status-error">
+                    <X size={25} />
+                    <div><strong>{t('Registration unavailable')}</strong><span>{t(profileError)}</span><button className="secondary-button" onClick={() => setProfileRetry((attempt) => attempt + 1)}>{t('Retry')}</button></div>
+                  </div>
+                ) : (
+                  <div className={`status-message ${registered ? 'is-registered' : 'is-pending'}`}>
+                    {registered ? <CheckCircle2 size={28} /> : <Clock3 size={28} />}
+                    <div><strong>{t(displayStatus(registrationStatus))}</strong><span>{t(registered ? 'Your registration is complete.' : profile ? 'Your registration is awaiting completion or approval.' : 'No registration record was found. Contact the registrar for assistance.')}</span></div>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {activePage === 'My Information' && (
+            <section className="student-my-information-page">
+              {loadingProfile ? (
+                <section className="panel registration-empty"><span className="loader" />{t('Loading your information…')}</section>
+              ) : profileError ? (
+                <section className="panel registration-empty error-state" role="alert">
+                  <span>{t(profileError)}</span>
+                  <button className="secondary-button" onClick={() => setProfileRetry((attempt) => attempt + 1)}>{t('Retry')}</button>
+                </section>
+              ) : !profile ? (
+                <section className="panel registration-empty">{t('Student information is unavailable.')}</section>
+              ) : (
+                renderMyInformationPanel()
+              )}
+            </section>
+          )}
+
+          {activePage === 'Settings' && (
+            <section className="panel settings-panel">
+              <header className="panel-heading"><Settings size={20} /><h2>{t('Settings')}</h2></header>
+              <div className="settings-content">
+                {/* Account Information */}
+                <section className="settings-section">
+                  <h3>{t('Account Information')}</h3>
+                  <div className="student-account-settings">
+                    <div><dt>{t('Full Name')}</dt><dd>{profile ? displayName(profile) : t('Not provided')}</dd></div>
+                    <div><dt>{t('Department')}</dt><dd>{profile ? departmentName(profile) : '—'}</dd></div>
+                    <div><dt>{t('Account Status')}</dt><dd>{profile ? displayStatus(profile.registrationStatus || profile.status || 'Pending') : '—'}</dd></div>
+                  </div>
+                  {profile?.firstName && <p className="sign-in-note">{t('You will sign in with this first name.')}</p>}
+                </section>
+
+                {/* Change Name */}
+                <section className="settings-section">
+                  <h3>{t('Change Name')}</h3>
+                  <div>
+                    <label>
+                      <span>{t('First Name')}</span>
+                      <input
+                        value={nameFirstName}
+                        onChange={(e) => { setNameFirstName(e.target.trim()); nameChangesDetectedEffect(); }}
+                        maxLength={50}
+                        aria-invalid={!!nameChangeError}
+                      />
+                      {nameChangeError && <span className="form-field-error">{t(nameChangeError)}</span>}
+                    </label>
+                    <label>
+                      <span>{t('Middle Name')}</span>
+                      <input
+                        value={nameMiddleName}
+                        onChange={(e) => { setNameMiddleName(e.target.trim()); nameChangesDetectedEffect(); }}
+                        maxLength={50}
+                      />
+                    </label>
+                    <label>
+                      <span>{t('Last Name')}</span>
+                      <input
+                        value={nameLastName}
+                        onChange={(e) => { setNameLastName(e.target.trim()); nameChangesDetectedEffect(); }}
+                        maxLength={50}
+                      />
+                    </label>
+                  </div>
+                  {nameChangesDetected && !savingName && !nameChangeError ? (
+                    <>
+                      <button className="primary-button" onClick={handleNameSave} disabled={savingName}>{savingName ? t('Saving…') : t('Save Changes')}</button>
+                      <button className="secondary-button" onClick={handleNameCancel}>{t('Cancel')}</button>
+                    </>
+                  ) : null}
+                  {nameChangeSuccess && <p className="success-notice">{t('Name updated successfully.')}</p>}
+                  {nameChangeError && <p className="error-notice">{t(nameChangeError)}</p>}
+                </section>
+
+                {/* Change Password */}
+                <section className="settings-section">
+                  <h3>{t('Change Password')}</h3>
+                  <div>
+                    <label>
+                      <span>{t('Current Password')}</span>
+                        <PasswordField
+                          name="currentPassword"
+                          label={t('Current Password')}
+                          shown={false}
+                          onToggle={() => {}}
+                        />
+                      {passwordChangeError && <span className="form-field-error">{t(passwordChangeError)}</span>}
+                    </label>
+                    <label>
+                      <span>{t('New Password')}</span>
+                        <PasswordField
+                          name="newPassword"
+                          label={t('New Password')}
+                          shown={false}
+                          onToggle={() => {}}
+                        />
+                      {passwordChangeError && <span className="form-field-error">{t(passwordChangeError)}</span>}
+                    </label>
+                    <label>
+                      <span>{t('Confirm New Password')}</span>
+                        <PasswordField
+                          name="confirmPassword"
+                          label={t('Confirm New Password')}
+                          shown={false}
+                          onToggle={() => {}}
+                        />
+                      {passwordChangeError && <span className="form-field-error">{t(passwordChangeError)}</span>}
+                    </label>
+                  </div>
+                  {!savingPassword && !passwordChangeError ? (
+                    <>
+                      <button className="primary-button" onClick={handlePasswordSave} disabled={savingPassword}>{savingPassword ? t('Updating…') : t('Update Password')}</button>
+                      <button className="secondary-button" onClick={handlePasswordCancel}>{t('Cancel')}</button>
+                    </>
+                  ) : null}
+                  {passwordChangeSuccess && <p className="success-notice">{t('Password changed.')}</p>}
+                  {passwordChangeError && <p className="error-notice">{t(passwordChangeError)}</p>}
+                </section>
+              </div>
+            </section>
+          )}
+
+          {profileEditorOpen && profile && (
+            <StudentInformationEditor
+              student={profile}
+              focusField={profileFocusField}
+              saving={savingProfile}
+              onCancel={closeProfileEditor}
+              onSave={saveStudentProfile}
+            />
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default App;

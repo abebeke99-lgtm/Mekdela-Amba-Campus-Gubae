@@ -6,7 +6,7 @@ This project contains the Mekdela Amba Campus Gubae public website (`/`, `/about
 
 1. Copy `.env.example` to `.env` and set the backend and database values described below.
 2. Install dependencies with `npm install`.
-3. Start the API with `npm run dev:api` and the frontend with `npm run dev` in separate terminals. The public homepage opens at `/`; use `/login` for both account roles and `/register` for student account creation. Legacy `/admin`, `/student`, and `/student/login` URLs redirect to the current routes.
+3. Start the API with `npm run dev:api` and the frontend with `npm run dev` in separate terminals. The public homepage opens at `/`; use `/login` for both account roles and `/register` for student account creation. Legacy `/admin`, `/admin/login`, `/student`, and `/student/login` URLs redirect to the current routes.
 
 ## Backend and Neon setup
 
@@ -27,9 +27,9 @@ This project contains the Mekdela Amba Campus Gubae public website (`/`, `/about
 
 This repository is a single npm package, not an npm workspaces monorepo. Deploy the same repository root as two services:
 
-- **Render API:** Root Directory `.`; Build Command `npm ci --omit=dev`; Start Command `npm start`. The root `render.yaml` contains this configuration and uses `/api/health` as its health check. It does not run Vite or build the frontend.
+- **Render API:** Root Directory `.`; Build Command `npm ci --omit=dev`; Start Command `npm start`. The root `render.yaml` contains this configuration and uses `/health` as its health check. It does not run Vite or build the frontend.
 - **Vercel frontend:** Use the repository root, build with `npm ci && npm run build`, and publish `dist`. The browser calls the same-origin `/api/*` paths; `vercel.json` forwards those requests to Render and serves the SPA fallback from `/index.html`. No `VITE_API_URL` is needed in Vercel.
-- Render requires `DATABASE_URL`, `SESSION_SECRET`, `NODE_ENV=production`, `DB_DIALECT=postgres`, and `CORS_ORIGINS=https://mekdela-amba-gubae.vercel.app`. Render supplies `PORT`; the API listens on `0.0.0.0`. The allowlisted origin is credentialed, and production session cookies remain `Secure`, `HttpOnly`, and `SameSite=None`; mutation origin checks remain enabled.
+- Render requires `DATABASE_URL`, `SESSION_SECRET`, `NODE_ENV=production`, `DB_DIALECT=postgres`, and `CORS_ORIGINS` set to the exact active Vercel production origin. Render supplies `PORT`; the API listens on `0.0.0.0`. The allowlisted origin is credentialed, and production session cookies remain `Secure`, `HttpOnly`, and `SameSite=None`; mutation origin checks remain enabled.
 - SMTP settings are optional and only needed for contact email delivery. `DIRECT_URL` and `MIGRATION_DATABASE_NAME` are for separately approved migration runs; they are not needed to start the Render API. Do not configure test or bootstrap-admin credentials on production services.
 
 ## Administrator API
@@ -38,9 +38,6 @@ All admin routes must enforce administrator authorization. Use a secure, HTTP-on
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/api/auth/admin/login` | Legacy administrator login endpoint retained for compatibility; the user-facing application uses `/api/auth/login`. |
-| `GET` | `/api/auth/admin/me` | Return the authenticated administrator identity, including username, supported profile names, role, and active status. |
-| `POST` | `/api/auth/admin/logout` | Invalidate the admin session. |
 | `GET` | `/api/admin/settings/profile` | Return the signed-in administrator's own profile; no password data is returned. |
 | `PUT` | `/api/admin/settings/profile` | Update the signed-in administrator's first name and, optionally, username. |
 | `PUT` | `/api/auth/admin/password` | Verify the current password, bcrypt-hash the new password, and rotate the signed-in session while invalidating other admin sessions. |
@@ -74,40 +71,29 @@ The backend must provide these authenticated endpoints. Authentication should us
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/api/auth/student/login` | Legacy student login endpoint retained for compatibility; the user-facing application uses `/api/auth/login`. |
-| `GET` | `/api/auth/student/me` | Return the authenticated student account. |
-| `POST` | `/api/auth/student/logout` | Invalidate the student session. |
-| `PUT` | `/api/auth/student/account` | Update the signed-in student's account username from `{ "username": "..." }`; derive the account ID from the authenticated session, not a client-supplied ID. |
-| `PUT` | `/api/auth/student/password` | Verify `{ "currentPassword": "...", "newPassword": "..." }`, enforce the backend password policy, and change only the signed-in student's password. |
-| `GET` | `/api/student/departments` | Return active departments and the signed-in student's current inactive department, if any, so existing records remain editable. |
-| `GET` | `/api/student/locations/regions` | Return actual regions as an array or `{ "items": [...] }`. Each item has `id` and `name`. |
-| `GET` | `/api/student/locations/zones?regionId=...` | Return zones belonging to the requested region. |
-| `GET` | `/api/student/locations/woredas?zoneId=...` | Return woredas belonging to the requested zone. |
-| `GET` | `/api/student/profile` | Return `{ "profile": null }` when the signed-in student has not registered; otherwise return their registration profile and `registrationDate` (or `registeredAt`). |
-| `GET` | `/api/student/dashboard` | Return database-derived `{ "statistics": { "totalStudents": 0, "registeredStudents": 0, "pendingStudents": 0 } }`. |
-| `PUT` | `/api/student/profile` | Update only the existing profile belonging to the authenticated student and return `{ "profile": ... }`; return `404` if no own registration exists. |
+| `GET` | `/api/students/me` | Return the complete signed-in student's own record, excluding password data. The student ID is derived only from the session. |
 
-Students can view and update only their own existing registration. Student profile reads and updates must identify the record from the authenticated session's account ID; never accept a student or registration ID from the client, and return only that student's record. The student dashboard API does not expose student-list, create-registration, or delete-registration operations; new accounts use the public shared registration endpoint described below. Profile update bodies contain exactly `phoneNumber`, `gender`, `departmentId`, `regionName`, `zoneName`, and `woredaName`; names, age, and year level are not editable through this endpoint. Gender is sent as `M` or `F` and displayed as Male or Female. The server validates required fields, gender codes, phone numbers, and department/location relationships, rejects updates when no own registration exists, and returns meaningful error messages/status codes (including `401` for expired sessions and `409` when the phone number conflicts with another student). Check phone uniqueness while excluding the current student's existing record; preserve legacy student records and do not delete or merge data automatically. Do not use destructive migrations to add location relationships.
+Students can call only `GET /api/students/me` to retrieve student-record data; other student-only data or mutation endpoints return `403`. Student profile reads identify the record from the authenticated session's account ID; never accept a student or registration ID from the client. The student dashboard shows this one record and no system-wide student counts. New accounts use the public shared registration endpoint described below. Gender is sent as `M` or `F` and displayed as Male or Female. Preserve legacy student records and do not delete or merge data automatically.
 
 ## Shared login and registration
 
-The public application provides exactly one login page (`/login`) and one student registration form (`/register`). Login accepts `{ "identifier": "...", "password": "..." }`; the server checks existing administrator usernames and student first names against stored password hashes, derives the role from the matching database record, and returns a role-specific identity. The browser does not submit a role. A successful login redirects to `/admin/dashboard` or `/student/dashboard`; both dashboards and their APIs still enforce server-side role authorization.
+The public application provides exactly one login page (`/login`) and one student registration form (`/register`). The login page has a single `Username or First Name` identifier field and password input. Login accepts `{ "identifier": "...", "password": "..." }`; the server checks administrator usernames case-insensitively and student first names against stored bcrypt hashes, derives the role from the matching database record, and returns a role-specific identity with `redirectTo`. The browser does not submit a role. A successful login redirects to `/admin/dashboard` or `/student/dashboard`; both dashboards and their APIs enforce role authorization.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/api/auth/login` | Shared role-derived login; creates the existing secure session only for one unambiguous credential match. |
+| `POST` | `/api/auth/login` | Shared role-derived login; creates the existing secure session, returns the role and dashboard redirect target, and returns a generic `401` on credential failure. |
 | `GET` | `/api/auth/me` | Return the identity associated with the active server-side session, or `{ "user": null }` when signed out. |
 | `POST` | `/api/auth/logout` | Invalidate the current shared session. |
-| `POST` | `/api/auth/register` | Public student-only registration. Accepts first name, last name, phone number, gender (`M` or `F`), year level, department ID (nullable for Remedial and 12th Grade), typed region/zone/woreda names, and a password of at least 12 characters and at most 72 UTF-8 bytes. It case-insensitively reuses matching location records or creates missing records within the entered parent hierarchy in the same transaction, checks phone uniqueness, stores a bcrypt hash, rejects extra fields such as `role`, and does not create a login session. |
+| `POST` | `/api/auth/register` | Public student-only registration. Accepts first, middle, and last names, phone number, gender (`M` or `F`), a required `yearLevel` from Remedial, 12th Grade, 1st Year, 2nd Year, 3rd Year, 4th Year, or 5th Year, a department ID, typed region/zone/woreda names, and a password of at least 12 characters and at most 72 UTF-8 bytes. It case-insensitively reuses matching location records or creates missing records within the entered parent hierarchy in the same transaction, checks phone uniqueness, stores a bcrypt hash, rejects extra fields such as `role`, and does not create a login session. |
 | `GET` | `/api/locations/regions` | Return database-backed public registration regions. |
 | `GET` | `/api/locations/zones?regionId=...` | Return zones belonging to the selected region. |
 | `GET` | `/api/locations/woredas?zoneId=...` | Return woredas belonging to the selected zone. |
 
-Region, zone, and woreda are text inputs on the public form. Matching is case-insensitive, and zone and woreda records are scoped to their entered parent. Missing location names are added only when student registration succeeds; names are user-submitted and are not independently verified. Successful registration sends the user to `/login`; it does not automatically sign them in. The old `/admin` dashboard URL redirects to `/admin/dashboard`, while old login and registration URLs redirect to `/login` and `/register`.
+Region, zone, and woreda are text inputs on the public form. Matching is case-insensitive, and zone and woreda records are scoped to their entered parent. Missing location names are added only when student registration succeeds; names are user-submitted and are not independently verified. Successful registration sends the user to `/login`; it does not automatically sign them in. The old `/admin` dashboard URL redirects to `/admin/dashboard`, while `/admin/login`, `/student`, and `/student/login` redirect to `/login`; old registration URLs redirect to `/register`.
 
-New-password creation and password changes require at least 12 characters and no more than 72 UTF-8 bytes; login and current-password verification remain compatible with existing passwords. The frontend accepts letters, numbers, and permitted special characters without additional composition rules, submits only `password`, and does not persist password values in browser storage or React state. Password inputs do not truncate over-limit values; overlong values are rejected. The backend must hash passwords and exclude passwords and hashes from all responses/logs. For First Name login, find all exact first-name matches and verify the submitted password against each candidate's hash; create a session only if exactly one candidate matches. Return `401` for no match and `409` for multiple password matches. Never select an arbitrary first-name match. Existing student accounts without passwords need a secure, administrator-authorized password setup/reset process; do not create a public student registration flow.
+New-password creation and administrator password changes require at least 12 characters and no more than 72 UTF-8 bytes; login remains compatible with existing passwords. The frontend does not persist password values in browser storage or React state. The backend hashes passwords and excludes passwords and hashes from all responses/logs. For first-name login, find all exact first-name matches and verify the submitted password against each candidate's hash; create a session only if exactly one candidate matches. Return the same generic `401` for no match or an ambiguous match. Never select an arbitrary first-name match. Student account changes are managed by an administrator.
 
-For cross-origin deployments, configure the API's CORS allowlist and credential support for the frontend origin. All student endpoints must enforce student authorization and must not expose other students' profile data. The dashboard statistics endpoint should return actual aggregate values only. Account and password mutations must derive student identity from the authenticated session, validate on the backend, protect cookie-authenticated requests against CSRF, and never return password hashes or secrets.
+For cross-origin deployments, configure the API's CORS allowlist and credential support for the frontend origin. Student record access must be limited to the authenticated student's own information. The student dashboard must not expose system-wide student counts.
 
 ## Additional routes
 

@@ -14,17 +14,40 @@ test('health reports actual database availability', async () => {
     const response = await request(app).get('/api/health').expect(200);
     assert.equal(response.body.status, 'ok');
     assert.equal(response.body.database, 'connected');
+    const renderHealth = await request(app).get('/health').expect(200);
+    assert.deepEqual(renderHealth.body, response.body);
     return;
   }
   const response = await request(app).get('/api/health').expect(503);
   assert.equal(response.body.status, 'unavailable');
   assert.equal(response.body.database, 'unavailable');
+  const renderHealth = await request(app).get('/health').expect(503);
+  assert.deepEqual(renderHealth.body, response.body);
 });
 
 test('admin-only routes reject anonymous requests', async () => {
   await request(app).get('/api/admin/students').expect(401);
   await request(app).post('/api/admin/students').send({}).expect(401);
   await request(app).post('/api/auth/admin/register').send({}).expect(404);
+});
+
+test('student profile mutations require an authenticated student session', async () => {
+  await request(app)
+    .patch('/api/students/me')
+    .send({ firstName: 'Aster' })
+    .expect(401);
+  await request(app)
+    .patch('/api/students/me/name')
+    .send({ firstName: 'Aster', middleName: null, lastName: 'Bekele' })
+    .expect(401);
+  await request(app)
+    .patch('/api/students/me/password')
+    .send({ currentPassword: 'current', newPassword: 'new-password', confirmPassword: 'new-password' })
+    .expect(401);
+  await request(app)
+    .put('/api/students/me')
+    .send({ role: 'admin' })
+    .expect(401);
 });
 
 test('anonymous sessions cannot access administrator endpoints', async () => {
@@ -41,7 +64,7 @@ test('anonymous sessions cannot access administrator endpoints', async () => {
 
 test('mutating API requests reject an untrusted browser origin', async () => {
   await request(app)
-    .post('/api/auth/student/login')
+    .post('/api/auth/login')
     .set('Origin', 'https://untrusted.example')
     .send({ identifier: 'Aster', password: 'pass' })
     .expect(403);
@@ -49,7 +72,7 @@ test('mutating API requests reject an untrusted browser origin', async () => {
 
 test('development CORS accepts the active Vite loopback port', async () => {
   const response = await request(app)
-    .post('/api/auth/student/login')
+    .post('/api/auth/login')
     .set('Origin', 'http://127.0.0.1:5174')
     .send({});
   assert.equal(response.status, 400);

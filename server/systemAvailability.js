@@ -4,13 +4,9 @@ import { readSystemStatus, systemClosedError } from './services/systemStatus.js'
 const routesAvailableWhenClosed = new Set([
   'GET /health',
   'GET /system/status',
-  'POST /auth/admin/login',
-  'POST /auth/admin/logout',
   'POST /auth/login',
   'POST /auth/register',
-  'POST /auth/student/login',
   'POST /auth/logout',
-  'POST /auth/student/logout',
 ]);
 
 export function systemAvailabilityMiddleware(database) {
@@ -19,6 +15,8 @@ export function systemAvailabilityMiddleware(database) {
     const route = `${request.method} ${path}`;
 
     if (!request.auth && path.startsWith('/admin/')) return next();
+
+    if (request.auth?.role === 'student') return next();
 
     if (request.auth?.role === 'admin' || routesAvailableWhenClosed.has(route)) {
       if (route === 'POST /auth/login') {

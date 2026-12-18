@@ -1,5 +1,10 @@
 import { translateText } from '../i18n/TranslationProvider.jsx';
 
+const API_REQUEST_TIMEOUT_MS = 15_000;
+const STARTUP_REQUEST_TIMEOUT_MS = 30_000;
+const STARTUP_RETRY_DELAYS_MS = [750, 1_500];
+const SERVER_STARTING_MESSAGE = 'Server is starting, please wait a moment...';
+
 export class ApiError extends Error {
   constructor(message, status, details) {
     super(translateText(message));
@@ -18,63 +23,105 @@ export class ApiError extends Error {
 }
 
 async function request(path, options = {}) {
-  let response;
-  const method = (options.method || 'GET').toUpperCase();
+  const { timeoutMs = API_REQUEST_TIMEOUT_MS, ...requestOptions } = options;
+  const method = (requestOptions.method || 'GET').toUpperCase();
+  const controller = new AbortController();
+  const callerSignal = requestOptions.signal;
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const abortRequest = () => controller.abort();
+  if (callerSignal?.aborted) abortRequest();
+  else callerSignal?.addEventListener('abort', abortRequest, { once: true });
+
   try {
-    response = await fetch(path, {
-      ...options,
-      credentials: 'include',
-      headers: {
-        Accept: 'application/json',
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...options.headers,
-      },
-    });
-  } catch (error) {
-    if (error?.name === 'AbortError') throw error;
-    throw new ApiError('Server offline', 0);
-  }
+    let response;
+    try {
+      response = await fetch(path, {
+        ...requestOptions,
+        signal: controller.signal,
+        credentials: 'include',
+        headers: {
+          Accept: 'application/json',
+          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+          ...options.headers,
+        },
+      });
+    } catch (error) {
+      if (callerSignal?.aborted) throw error;
+      if (timedOut) throw new ApiError('The request timed out. Please try again.', 0);
+      if (error?.name === 'AbortError') throw error;
+      throw new ApiError('Server offline', 0);
+    }
 
-  if (response.status === 204 || response.status === 205) return null;
+    if (response.status === 204 || response.status === 205) return null;
 
-  const contentType = response.headers.get('content-type') || '';
-  const isJson = contentType.toLowerCase().includes('json');
-  const payload = isJson ? await response.json().catch(() => null) : null;
+    const contentType = response.headers.get('content-type') || '';
+    const isJson = contentType.toLowerCase().includes('json');
+    let payload = null;
+    if (isJson) {
+      try {
+        payload = await response.json();
+      } catch (error) {
+        if (callerSignal?.aborted) throw error;
+        if (timedOut) throw new ApiError('The request timed out. Please try again.', 0);
+      }
+    }
 
-  if (!response.ok) {
-    if ([502, 503, 504].includes(response.status)) {
-      throw new ApiError('Server offline', response.status);
+    if (timedOut) throw new ApiError('The request timed out. Please try again.', 0);
+
+    if (!response.ok) {
+      if ([502, 503, 504].includes(response.status)) {
+        throw new ApiError('Server offline', response.status);
+      }
+      if (!isJson && response.status === 404) {
+        console.error(`[api] Non-JSON 404 for ${method} ${path}; verify the backend route and API proxy target.`);
+        throw new ApiError('The requested authentication service is unavailable. Please try again later.', 404);
+      }
+      if (!isJson && response.status >= 500) {
+        console.error(`[api] Non-JSON ${response.status} for ${method} ${path}; verify that the backend is running and reachable through the proxy.`);
+        throw new ApiError('Unable to connect to the server. Please try again.', response.status);
+      }
+      const defaultMessages = {
+        400: 'The server rejected the request. Check the submitted information.',
+        401: 'Sign in failed or your session has expired.',
+        403: 'Your account is not authorized to perform this action.',
+        404: 'The requested API endpoint or record could not be found.',
+        409: 'The submitted information conflicts with an existing record.',
+        500: 'The server encountered an error. Try again later.',
+      };
+      throw new ApiError(
+        payload?.message || payload?.error || defaultMessages[response.status] || `Request failed (${response.status}).`,
+        response.status,
+        payload?.errors || payload?.validationErrors || payload?.details,
+      );
     }
-    if (response.status === 404 && path === '/api/auth/student/login') {
-      console.error(`[api] Student login endpoint returned 404 for ${method} ${path}; verify backend route registration.`);
-      throw new ApiError('The student authentication service is unavailable. Please contact support.', 404);
+    if (!isJson || payload === null) {
+      throw new ApiError('The server returned an invalid API response. Check the API proxy and response format.', response.status);
     }
-    if (!isJson && response.status === 404) {
-      console.error(`[api] Non-JSON 404 for ${method} ${path}; verify the backend route and API proxy target.`);
-      throw new ApiError('The requested authentication service is unavailable. Please try again later.', 404);
-    }
-    if (!isJson && response.status >= 500) {
-      console.error(`[api] Non-JSON ${response.status} for ${method} ${path}; verify that the backend is running and reachable through the proxy.`);
-      throw new ApiError('Unable to connect to the server. Please try again.', response.status);
-    }
-    const defaultMessages = {
-      400: 'The server rejected the request. Check the submitted information.',
-      401: 'Sign in failed or your session has expired.',
-      403: 'Your account is not authorized to perform this action.',
-      404: 'The requested API endpoint or record could not be found.',
-      409: 'The submitted information conflicts with an existing record.',
-      500: 'The server encountered an error. Try again later.',
-    };
-    throw new ApiError(
-      payload?.message || payload?.error || defaultMessages[response.status] || `Request failed (${response.status}).`,
-      response.status,
-      payload?.errors || payload?.validationErrors || payload?.details,
-    );
+    return payload;
+  } finally {
+    clearTimeout(timeoutId);
+    callerSignal?.removeEventListener('abort', abortRequest);
   }
-  if (!isJson || payload === null) {
-    throw new ApiError('The server returned an invalid API response. Check the API proxy and response format.', response.status);
+}
+
+async function requestWithStartupRetries(path, options = {}) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await request(path, { ...options, timeoutMs: STARTUP_REQUEST_TIMEOUT_MS });
+    } catch (error) {
+      if (error?.name === 'AbortError' || options.signal?.aborted) throw error;
+      const retryable = error?.status === 0 || [502, 503, 504].includes(error?.status);
+      if (!retryable) throw error;
+      if (attempt >= STARTUP_RETRY_DELAYS_MS.length) {
+        throw new ApiError(SERVER_STARTING_MESSAGE, error.status);
+      }
+      await new Promise((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAYS_MS[attempt]));
+    }
   }
-  return payload;
 }
 
 function getCollection(payload, key) {
@@ -86,13 +133,6 @@ function getCollection(payload, key) {
 }
 
 export const api = {
-  async studentLogin(firstName, password) {
-    return request('/api/auth/student/login', {
-      method: 'POST',
-      body: JSON.stringify({ identifier: firstName, password }),
-    });
-  },
-
   async unifiedLogin(identifier, password) {
     return request('/api/auth/login', {
       method: 'POST',
@@ -101,7 +141,7 @@ export const api = {
   },
 
   async currentUser(signal) {
-    return request('/api/auth/me', { signal });
+    return requestWithStartupRetries('/api/auth/me', { signal });
   },
 
   async registerStudent(values) {
@@ -128,33 +168,6 @@ export const api = {
     return getCollection(payload, 'items');
   },
 
-  async currentStudent(signal) {
-    return request('/api/auth/student/me', { signal });
-  },
-
-  async updateStudentAccount(values) {
-    return request('/api/auth/student/account', {
-      method: 'PUT',
-      body: JSON.stringify(values),
-    });
-  },
-
-  async changeStudentPassword(values) {
-    return request('/api/auth/student/password', {
-      method: 'PUT',
-      body: JSON.stringify(values),
-    });
-  },
-
-  async studentLogout() {
-    return request('/api/auth/logout', { method: 'POST' });
-  },
-
-  async studentDepartments(signal) {
-    const payload = await request('/api/student/departments', { signal });
-    return getCollection(payload, 'items');
-  },
-
   async publicDepartments(signal) {
     const payload = await request('/api/departments', { signal });
     return getCollection(payload, 'items');
@@ -167,51 +180,29 @@ export const api = {
     });
   },
 
-  async studentDashboard(signal) {
-    return request('/api/student/dashboard', { signal });
+  async studentMe(signal) {
+    return request('/api/students/me', { signal });
   },
 
-  async studentProfile(signal) {
-    return request('/api/student/profile', { signal });
-  },
-
-  async studentInformation(signal) {
-    return request('/api/student/information', { signal });
-  },
-
-  async studentRegions(signal) {
-    const payload = await request('/api/student/locations/regions', { signal });
-    return getCollection(payload, 'items');
-  },
-
-  async studentZones(regionId, signal) {
-    const query = new URLSearchParams({ regionId });
-    const payload = await request(`/api/student/locations/zones?${query}`, { signal });
-    return getCollection(payload, 'items');
-  },
-
-  async studentWoredas(zoneId, signal) {
-    const query = new URLSearchParams({ zoneId });
-    const payload = await request(`/api/student/locations/woredas?${query}`, { signal });
-    return getCollection(payload, 'items');
-  },
-
-  async updateStudentProfile(values) {
-    return request('/api/student/profile', {
-      method: 'PUT',
+  async updateStudentMe(values) {
+    return request('/api/students/me', {
+      method: 'PATCH',
       body: JSON.stringify(values),
     });
   },
 
-  async login(username, password) {
-    return request('/api/auth/admin/login', {
-      method: 'POST',
-      body: JSON.stringify({ username, password }),
+  async updateStudentMeName(values) {
+    return request('/api/students/me/name', {
+      method: 'PATCH',
+      body: JSON.stringify(values),
     });
   },
 
-  async currentAdmin(signal) {
-    return request('/api/auth/admin/me', { signal });
+  async updateStudentMePassword(values) {
+    return request('/api/students/me/password', {
+      method: 'PATCH',
+      body: JSON.stringify(values),
+    });
   },
 
   async logout() {
@@ -301,7 +292,7 @@ export const api = {
   },
 
   async systemStatus(signal) {
-    return request('/api/system/status', { signal });
+    return requestWithStartupRetries('/api/system/status', { signal });
   },
 
   async adminSystemStatus(signal) {
@@ -338,6 +329,13 @@ export const api = {
 
   async userDetails(role, id, signal) {
     return request(`/api/admin/users/${encodeURIComponent(role)}/${encodeURIComponent(id)}`, { signal });
+  },
+
+  async createUser(values) {
+    return request('/api/admin/users', {
+      method: 'POST',
+      body: JSON.stringify(values),
+    });
   },
 
   async updateAdminUser(id, values) {

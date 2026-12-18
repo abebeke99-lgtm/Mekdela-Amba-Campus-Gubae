@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GraduationCap } from 'lucide-react';
 import App from './App.jsx';
+import ProtectedRoute from './components/ProtectedRoute.jsx';
 import { TranslationProvider, useTranslation } from './i18n/TranslationProvider.jsx';
 import { SystemStatusBanner, SystemStatusProvider } from './system/SystemStatusProvider.jsx';
 import './styles.css';
@@ -12,25 +13,34 @@ const LoginPage = lazy(() => import('./AccountPages.jsx').then((module) => ({ de
 const RegistrationPage = lazy(() => import('./AccountPages.jsx').then((module) => ({ default: module.RegistrationPage })));
 const route = window.location.pathname.replace(/\/+$/, '') || '/';
 const legacyContactMessagesRoute = route === '/admin/contact-messages';
-const legacyRegistrationRoute = ['/admin/register', '/admin/student-registration', '/student/register', '/student/registration'].includes(route)
+const legacyAdminRegistrationRoute = ['/admin/register', '/admin/student-registration'].includes(route)
   || (route === '/admin' && window.location.hash === '#admin-student-registration');
+const legacyStudentRegistrationRoute = ['/student/register', '/student/registration'].includes(route);
 const legacyLoginRoute = ['/admin/login', '/student', '/student/login'].includes(route);
+const ProtectedAdminDashboard = () => <ProtectedRoute role="admin"><AdminDashboard /></ProtectedRoute>;
+const ProtectedStudentDashboard = () => <ProtectedRoute role="student"><App /></ProtectedRoute>;
 const RootView = legacyContactMessagesRoute
   ? () => <RedirectRoute to="/admin/dashboard" />
   : route === '/admin/dashboard'
-    ? AdminDashboard
+    ? ProtectedAdminDashboard
     : route === '/student/dashboard'
-      ? App
-      : ['/login'].includes(route)
+      ? ProtectedStudentDashboard
+      : route === '/login'
         ? LoginPage
         : ['/register'].includes(route)
           ? RegistrationPage
-          : legacyRegistrationRoute
-            ? () => <RedirectRoute to="/register" />
+          : legacyAdminRegistrationRoute
+            ? () => <ProtectedRoute role="admin"><RedirectRoute to="/register" /></ProtectedRoute>
+            : legacyStudentRegistrationRoute
+              ? () => <ProtectedRoute role="student"><RedirectRoute to="/register" /></ProtectedRoute>
             : legacyLoginRoute
               ? () => <RedirectRoute to="/login" />
               : route === '/admin'
                 ? () => <RedirectRoute to="/admin/dashboard" />
+                : route.startsWith('/admin/')
+                  ? () => <ProtectedRoute role="admin"><NotFound /></ProtectedRoute>
+                  : route.startsWith('/student/')
+                    ? () => <ProtectedRoute role="student"><NotFound /></ProtectedRoute>
                 : ['/', '/about', '/contact', '/departments'].includes(route)
                   ? PublicSite
                   : NotFound;

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import request from 'supertest';
 
@@ -11,6 +12,17 @@ const [{ default: app }, { createSession }] = await Promise.all([
   import('../server/app.js'),
   import('../server/sessions.js'),
 ]);
+
+test('deployment config proxies API requests before the SPA fallback and checks Render health', () => {
+  const vercel = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+  const rewrites = vercel.rewrites;
+  assert.equal(rewrites[0].source, '/api/:path*');
+  assert.equal(rewrites[0].destination, 'https://mekdela-student-registration-api.onrender.com/api/:path*');
+  assert.equal(rewrites[1].source, '/(.*)');
+
+  const render = readFileSync(new URL('../render.yaml', import.meta.url), 'utf8');
+  assert.match(render, /healthCheckPath:\s*\/health/);
+});
 
 test('production CORS allows the Vercel origin with credentials and rejects cross-site mutations', async () => {
   const origin = 'https://mekdela-amba-gubae.vercel.app';

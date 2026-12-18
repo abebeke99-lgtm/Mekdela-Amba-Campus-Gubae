@@ -1,6 +1,9 @@
 node_modules/
 dist/
+build/
 coverage/
+logs/
+uploads/
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*

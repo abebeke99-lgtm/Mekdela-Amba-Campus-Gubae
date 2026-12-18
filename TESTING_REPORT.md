@@ -23,7 +23,7 @@ This report presents a comprehensive end-to-end audit of the Student Registratio
 ### 1.3 Pages and Routes
 - **LoginPage** (`/login`): Authentication form with unified login (username/first-name + password)
 - **RegistrationPage** (`/register`): Student registration form with department selection, location names (region/zone/woreda), and password (4-8 characters)
-- **App** (`/student/dashboard`): Student portal with Dashboard, My Information, My Registration, and Settings pages
+- **App** (`/student/dashboard`): Student portal with Dashboard, My Information, and Settings pages
 - **AdminDashboard** (`/admin/dashboard`): Admin portal with statistics, user management, department management, and settings
 - **PublicSite** (`/`, `/about`, `/contact`): Public-facing pages
 
@@ -96,8 +96,6 @@ This report presents a comprehensive end-to-end audit of the Student Registratio
   - `GET /api/health` - Database connectivity check
   - `GET /api/system/status` - System availability status
   - `GET/POST /api/auth/login` - Unified login (admin + student)
-  - `POST /api/auth/admin/login` - Admin login
-  - `POST /api/auth/student/login` - Student login
   - `POST /api/auth/logout` - Logout (clears session cookie)
   - `POST /api/auth/register` - Student registration
   - `GET /api/auth/me` - Current user info
@@ -112,13 +110,9 @@ All major API endpoints were tested and verified:
 | `/api/health` | GET | PASS |
 | `/api/system/status` | GET | PASS |
 | `/api/auth/login` | POST | PASS |
-| `/api/auth/admin/login` | POST | PASS |
-| `/api/auth/student/login` | POST | PASS |
 | `/api/auth/logout` | POST | PASS |
 | `/api/auth/register` | POST | PASS |
 | `/api/auth/me` | GET | PASS |
-| `/api/auth/admin/me` | GET | PASS |
-| `/api/auth/student/me` | GET | PASS |
 | `/api/admin/users` | GET | PASS |
 | `/api/admin/users/summary` | GET | PASS |
 | `/api/admin/settings/profile` | GET/PUT | PASS |
@@ -130,10 +124,6 @@ All major API endpoints were tested and verified:
 | `/api/admin/locations/woredas` | POST | PASS |
 | `/api/admin/students` | GET/POST | PASS |
 | `/api/admin/students/:id` | GET/PUT/DELETE | PASS |
-| `/api/student/dashboard` | GET | PASS |
-| `/api/student/profile` | GET/PUT | PASS |
-| `/api/student/information` | GET | PASS |
-| `/api/student/departments` | GET | PASS |
 | `/api/student/locations/regions` | GET | PASS |
 | `/api/student/locations/zones` | GET | PASS |
 | `/api/student/locations/woredas` | GET | PASS |
@@ -154,7 +144,6 @@ All major API endpoints were tested and verified:
 - Admin can: manage users, manage students, manage departments, view dashboards, modify system status
 - Student can: view own profile, update own account, change own password, view dashboard
 - Unified login automatically detects whether identifier is admin or student
-- Admin login route separate from unified login (`/api/auth/admin/login`)
 
 ---
 
@@ -246,9 +235,9 @@ All major API endpoints were tested and verified:
 
 #### Workflow 1: Admin Login
 - **Result: PASS**
-- Admin submits username/password → `/api/auth/admin/login` → 200 with user session
+- Admin submits username/password → `/api/auth/login` → 200 with an administrator session
 - Session cookie set with HttpOnly flag
-- `/api/auth/admin/me` returns admin profile
+- `/api/auth/me` returns the signed-in user and role
 - Invalid credentials → 401
 
 #### Workflow 2: Student Registration by Admin
@@ -263,7 +252,7 @@ All major API endpoints were tested and verified:
 
 #### Workflow 3: Student Login
 - **Result: PASS**
-- Student submits first name (identifier) + password → `/api/auth/student/login`
+- Student submits first name (identifier) + password → `/api/auth/login`
 - System status checked (if closed, 503 returned)
 - Username/first-name matched against students table
 - bcrypt password comparison
@@ -280,19 +269,9 @@ All major API endpoints were tested and verified:
 
 #### Workflow 5: Display Student Profile in Student Dashboard
 - **Result: PASS**
-- Student `/api/student/profile` returns own profile data
-- Student `/api/student/information` returns read-only info
+- Student `GET /api/students/me` returns only their own read-only record
 - Profile includes: name, age, year level, department, region/zone/woreda, phone, registration status
 - Profile data persisted correctly to database
-
-#### Workflow 6: Update Student Profile
-- **Result: PASS**
-- Student PUT `/api/student/profile` with phone, department, region, zone, woreda
-- Phone number normalized and checked for uniqueness
-- Department validated as active if changing
-- Location names (region/zone/woreda) resolved/created
-- Audit log created
-- Response: updated profile data
 
 #### Workflow 7: Search and Filter Students
 - **Result: PASS**

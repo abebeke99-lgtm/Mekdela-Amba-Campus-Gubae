@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import PasswordField from './components/PasswordField.jsx';
+import StudentInformationView from './components/StudentInformationView.jsx';
 import { api } from './services/api.js';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import { passwordLengthError } from './utils/passwordValidation.js';
@@ -46,7 +47,7 @@ function UserValue({ value }) {
 }
 
 function userDisplayName(user) {
-  const name = [user.firstName, user.lastName].filter(Boolean).join(' ').trim();
+  const name = [user.firstName, user.middleName, user.lastName].filter(Boolean).join(' ').trim();
   return name || user.username || (user.role === 'admin' ? 'administrator' : 'student');
 }
 
@@ -67,7 +68,7 @@ export default function AdminUserManagement({
   departments,
   refreshKey,
   onAddStudent,
-  onEditStudent,
+  onEditUser,
   onDataChanged,
 }) {
   const { t, language } = useTranslation();
@@ -91,8 +92,6 @@ export default function AdminUserManagement({
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
-  const [editingAdmin, setEditingAdmin] = useState(null);
-  const [username, setUsername] = useState('');
   const [passwordUser, setPasswordUser] = useState(null);
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
@@ -245,28 +244,6 @@ export default function AdminUserManagement({
     }
   }
 
-  async function updateAdminUsername(event) {
-    event.preventDefault();
-    if (!editingAdmin || !username.trim()) {
-      setDialogError('Enter a username.');
-      return;
-    }
-    const key = `admin:${editingAdmin.id}`;
-    if (!beginAction(key)) return;
-    setDialogError('');
-    try {
-      await api.updateAdminUser(editingAdmin.id, { username: username.trim() });
-      setEditingAdmin(null);
-      setNotice({ type: 'success', text: 'Administrator username updated.' });
-      onDataChanged();
-      setRetryKey((value) => value + 1);
-    } catch (requestError) {
-      setDialogError(requestError?.message || 'Unable to update the username.');
-    } finally {
-      finishAction(key);
-    }
-  }
-
   async function deleteUser(user) {
     if (pendingActionRef.current) return;
     if (user.isProtected) return;
@@ -300,7 +277,7 @@ export default function AdminUserManagement({
     <div className="admin-page-content admin-users-page">
       <section className="admin-page-intro admin-users-page-actions">
         <button className="admin-primary admin-users-add" type="button" onClick={onAddStudent}>
-          <Plus size={16} /> {t('Add Student')}
+          <Plus size={16} /> {t('Add User')}
         </button>
       </section>
 
@@ -319,7 +296,7 @@ export default function AdminUserManagement({
           <span className="admin-total-badge">{total.toLocaleString()} {t('users')}</span>
         </header>
         <div className="admin-users-toolbar">
-          <label className="admin-users-search"><Search size={16} /><input value={search} onChange={(event) => updateFilter(setSearch, event.target.value)} placeholder={t('Search name, username, phone, or gender')} aria-label={t('Search users')} /></label>
+          <label className="admin-users-search"><Search size={16} /><input value={search} onChange={(event) => updateFilter(setSearch, event.target.value)} placeholder={t('Search name, email, username, phone, or gender')} aria-label={t('Search users')} /></label>
           <label><span>{t('Role')}</span><select value={role} onChange={(event) => updateFilter(setRole, event.target.value)}><option value="">{t('All roles')}</option><option value="admin">{t('Admin')}</option><option value="student">{t('Student')}</option></select></label>
           <label><span>{t('Status')}</span><select value={status} onChange={(event) => updateFilter(setStatus, event.target.value)}><option value="">{t('All statuses')}</option><option value="active">{t('Active')}</option><option value="inactive">{t('Inactive')}</option></select></label>
           <label><span>{t('Department')}</span><select value={departmentId} onChange={(event) => updateFilter(setDepartmentId, event.target.value)}><option value="">{t('All departments')}</option>{departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
@@ -357,7 +334,7 @@ export default function AdminUserManagement({
                     ? 'The initial administrator cannot be deleted.'
                     : 'Delete this account.';
                 const viewDescription = user.role === 'student' ? 'View student information.' : 'View administrator details.';
-                const editDescription = user.role === 'student' ? 'Edit this student record.' : 'Edit this administrator username.';
+                const editDescription = user.role === 'student' ? 'Edit this student record.' : 'Edit this administrator profile.';
                 return (
                   <tr key={key}>
                     <td><UserValue value={user.firstName} /></td>
@@ -371,7 +348,7 @@ export default function AdminUserManagement({
                     <td>{formatDate(user.registrationDate, language === 'am' ? 'am-ET' : 'en-US')}</td>
                     <td><div className="admin-user-actions">
                       <button type="button" aria-label={t('View {type} for {name}', { type: t(user.role === 'student' ? 'student information' : 'administrator details'), name: displayName })} title={t(busy ? waitingTitle : viewDescription)} disabled={busy} onClick={() => viewUser(user)}><Eye size={15} /></button>
-                      <button type="button" aria-label={t('Edit {type} for {name}', { type: t(user.role === 'student' ? 'student record' : 'administrator username'), name: displayName })} title={t(busy ? waitingTitle : editDescription)} disabled={busy} onClick={() => user.role === 'student' ? onEditStudent(user) : (setEditingAdmin(user), setUsername(user.username || ''), setDialogError(''))}><Pencil size={15} /></button>
+                      <button type="button" aria-label={t('Edit {type} for {name}', { type: t(user.role === 'student' ? 'student record' : 'administrator profile'), name: displayName })} title={t(busy ? waitingTitle : editDescription)} disabled={busy} onClick={() => onEditUser(user)}><Pencil size={15} /></button>
                       <button type="button" aria-label={t('{action} account for {name}', { action: t(user.isActive ? 'Deactivate' : 'Activate'), name: displayName })} title={t(statusTitle)} disabled={busy || statusDisabled} onClick={() => toggleUser(user)}>{user.isActive ? <UserX size={15} /> : <UserCheck size={15} />}</button>
                       <button type="button" aria-label={t('Reset password for {name}', { name: displayName })} title={t(busy ? waitingTitle : 'Reset this account password.')} disabled={busy} onClick={() => openPasswordReset(user)}><RotateCcw size={15} /></button>
                       <button type="button" className="delete" aria-label={t('Delete account for {name}', { name: displayName })} title={t(deleteTitle)} disabled={busy || isProtected} onClick={() => deleteUser(user)}><X size={15} /></button>
@@ -395,15 +372,7 @@ export default function AdminUserManagement({
 
       {detailLoading && <div className="admin-modal-backdrop"><section className="admin-modal admin-user-modal-loading" role="dialog" aria-modal="true" aria-label={t('Loading user details')}><span className="admin-spinner" /> {t('Loading user details…')}</section></div>}
       {detailError && <div className="admin-modal-backdrop"><section className="admin-modal" role="alertdialog" aria-modal="true" aria-label={t('Unable to load user details')}><p className="admin-form-error">{t(detailError)}</p><div className="admin-modal-actions"><button className="admin-secondary" type="button" onClick={() => setDetailError('')}>{t('Close')}</button></div></section></div>}
-      {detail && <UserDetailsModal user={detail} onClose={() => setDetail(null)} />}
-      {editingAdmin && <div className="admin-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !pendingAction) setEditingAdmin(null); }}><section className="admin-modal admin-user-edit-modal" role="dialog" aria-modal="true" aria-labelledby="admin-user-edit-title">
-        <header><div><small>{t('ADMINISTRATOR ACCOUNT')}</small><h2 id="admin-user-edit-title">{t('Edit Username')}</h2></div><button className="admin-close" type="button" aria-label={t('Close dialog')} disabled={Boolean(pendingAction)} onClick={() => setEditingAdmin(null)}><X size={19} /></button></header>
-        <form className="admin-edit-form" onSubmit={updateAdminUsername}>
-          <label>{t('Username')}<input value={username} onChange={(event) => setUsername(event.target.value)} maxLength={80} required /></label>
-          {dialogError && <p className="admin-form-error" role="alert">{t(dialogError)}</p>}
-          <div className="admin-modal-actions"><button className="admin-secondary" type="button" onClick={() => setEditingAdmin(null)} disabled={Boolean(pendingAction)}>{t('Cancel')}</button><button className="admin-primary" type="submit" disabled={Boolean(pendingAction) || !username.trim()}>{pendingAction ? t('Saving…') : t('Save Username')}</button></div>
-        </form>
-      </section></div>}
+      {detail && <UserDetailsModal user={detail} onClose={() => setDetail(null)} onEditUser={onEditUser} />}
       {passwordUser && <div className="admin-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !pendingAction) setPasswordUser(null); }}><section className="admin-modal admin-user-edit-modal" role="dialog" aria-modal="true" aria-labelledby="admin-password-reset-title">
         <header><div><small>{t('SECURE ACCOUNT ACTION')}</small><h2 id="admin-password-reset-title">{t('Reset Password')}</h2></div><button className="admin-close" type="button" aria-label={t('Close dialog')} disabled={Boolean(pendingAction)} onClick={() => setPasswordUser(null)}><X size={19} /></button></header>
         <form className="admin-edit-form" onSubmit={resetPassword}>
@@ -422,38 +391,38 @@ function SummaryCard({ label, value, icon: Icon, tone, loading }) {
   return <article className={`admin-stat-card ${tone}`}><span><Icon size={25} /></span><div><strong>{loading || value == null ? '—' : Number(value).toLocaleString()}</strong><small>{label}</small></div></article>;
 }
 
-function UserDetailsModal({ user, onClose }) {
+function UserDetailsModal({ user, onClose, onEditUser }) {
   const { t, language } = useTranslation();
   const isStudent = user.role === 'student';
   return <div className="admin-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="admin-modal admin-user-details-modal" role="dialog" aria-modal="true" aria-labelledby="admin-user-details-title">
     <header><div><small>{t(isStudent ? 'STUDENT ACCOUNT' : 'ADMINISTRATOR ACCOUNT')}</small><h2 id="admin-user-details-title">{t(isStudent ? 'Student Information' : 'User Details')}</h2></div><button className="admin-close" type="button" aria-label={t('Close details')} title={t('Close details')} onClick={onClose}><X size={19} /></button></header>
-    <div className="admin-detail-grid">
-      {isStudent ? <>
-        <Detail label="First Name" value={user.firstName} />
-        <Detail label="Last Name" value={user.lastName} />
-        <Detail label="Gender" value={t(genderLabel(user.gender))} />
-        <Detail label="Phone Number" value={user.phoneNumber} />
-        <Detail label="Year Level" value={t(user.yearLevel)} />
-        <Detail label="Department" value={user.department?.name || user.department} />
-        <Detail label="Region" value={user.region?.name || user.regionName || user.region} />
-        <Detail label="Zone" value={user.zone?.name || user.zoneName || user.zone} />
-        <Detail label="Woreda" value={user.woreda?.name || user.woredaName || user.woreda} />
-        <Detail label="Account Status" value={t(user.isActive ? 'Active' : 'Inactive')} />
-        <Detail label="Registration Status" value={t(user.registrationStatus)} />
-        <Detail label="Registration Date" value={formatDate(user.registrationDate, language === 'am' ? 'am-ET' : 'en-US')} />
-      </> : <>
+    {isStudent ? (
+      <StudentInformationView
+        student={user}
+        onEdit={() => { onClose(); onEditUser(user); }}
+        onClose={onClose}
+      />
+    ) : <div className="admin-detail-grid">
+      <>
         <Detail label="Role" value={t('Admin')} />
         <Detail label="First Name" value={user.firstName} />
+        <Detail label="Middle Name" value={user.middleName} />
         <Detail label="Last Name" value={user.lastName} />
         <Detail label="Username" value={user.username} />
-        <Detail label="Phone Number" value={user.phoneNumber} />
+        <Detail label="Gender" value={t(genderLabel(user.gender))} />
+        <Detail label="Mobile Number" value={user.phoneNumber} />
         <Detail label="Email" value={user.email} />
+        <Detail label="Department" value={user.department?.name || user.departmentName} />
+        <Detail label="Year Level" value={t(user.yearLevel || '')} />
+        <Detail label="Region" value={user.region?.name || user.regionName} />
+        <Detail label="Zone" value={user.zone?.name || user.zoneName} />
+        <Detail label="Woreda" value={user.woreda?.name || user.woredaName} />
         <Detail label="Account Status" value={t(user.isActive ? 'Active' : 'Inactive')} />
         <Detail label="Registration Date" value={formatDate(user.registrationDate, language === 'am' ? 'am-ET' : 'en-US')} />
         {user.isProtected && <Detail label="Account Protection" value={t('Initial Admin — protected')} />}
-      </>}
-    </div>
-    <footer className="admin-modal-actions"><button className="admin-secondary" type="button" onClick={onClose}>{t('Close')}</button></footer>
+      </>
+    </div>}
+    {!isStudent && <footer className="admin-modal-actions"><button className="admin-secondary" type="button" onClick={onClose}>{t('Close')}</button></footer>}
   </section></div>;
 }
 

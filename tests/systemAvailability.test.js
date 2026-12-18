@@ -30,7 +30,7 @@ test('administrators can continue to access the API while the system is closed',
   assert.equal(nextCalled, true);
 });
 
-test('unified login receives closed status so administrators can sign in while students are rejected', async () => {
+test('unified login checks system status before student authentication', async () => {
   const req = request('POST', '/auth/login');
   let nextCalled = false;
   const middleware = systemAvailabilityMiddleware({
@@ -41,6 +41,17 @@ test('unified login receives closed status so administrators can sign in while s
   await middleware(req, {}, () => { nextCalled = true; });
   assert.equal(nextCalled, true);
   assert.equal(req.systemStatus.isOpen, false);
+});
+
+test('student requests reach their route role checks while the system is closed', async () => {
+  let nextCalled = false;
+  const middleware = systemAvailabilityMiddleware({
+    async query() {
+      throw new Error('Student requests must not be blocked before authorization.');
+    },
+  });
+  await middleware(request('GET', '/students', { role: 'student' }), {}, () => { nextCalled = true; });
+  assert.equal(nextCalled, true);
 });
 
 test('missing system settings fail closed with an actionable service error', async () => {

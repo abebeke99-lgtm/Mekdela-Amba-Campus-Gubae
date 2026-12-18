@@ -27,8 +27,10 @@ button, input, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .6; }
 .app-shell { min-height: 100vh; }
-.system-status-banner { position: sticky; top: 0; z-index: 30; padding: 11px 20px; color: #fff; background: #8a4b08; font-size: 14px; font-weight: 600; line-height: 1.4; text-align: center; }
+.system-status-banner { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 11px 20px; color: #fff; background: #8a4b08; font-size: 14px; font-weight: 600; line-height: 1.4; text-align: center; }
 .system-status-banner.error { background: #9f2424; }
+.system-status-banner button { padding: 5px 10px; border: 1px solid rgb(255 255 255 / 55%); border-radius: 6px; color: inherit; background: transparent; font-size: 12px; font-weight: 700; }
+.system-status-banner button:disabled { opacity: .7; }
 
 .sidebar {
   position: fixed;
@@ -77,7 +79,7 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .student-page-intro h1 { margin: 0; color: var(--navy); font-size: 22px; line-height: 1.25; }
 .student-page-intro span:not(.student-page-intro-icon) { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }
 .student-page-intro-icon { display: grid; width: 46px; height: 46px; flex: 0 0 auto; place-items: center; border-radius: 12px; color: var(--blue); background: var(--active); }
-.dashboard-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px; }
+.dashboard-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 18px; }
 .panel { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-card); }
 .panel-heading { display: flex; min-height: 58px; align-items: center; gap: 11px; padding: 0 20px; border-bottom: 1px solid var(--line); color: var(--navy); background: var(--surface); }
 .panel-heading h2 { margin: 0; font-size: 14px; font-weight: 700; }
@@ -108,55 +110,35 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .registration-meta-content strong { overflow-wrap: anywhere; color: var(--navy); font-size: 13px; }
 .registration-panel { max-width: 1040px; }
 .registration-empty { display: flex; min-height: 150px; align-items: center; justify-content: center; gap: 11px; padding: 24px; color: var(--muted); font-size: 13px; text-align: center; }
-.registration-view { padding: 20px; }
-.registration-view-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-.registration-detail { min-height: 78px; padding: 17px; border-bottom: 1px solid var(--line); background: var(--surface); }
-.registration-detail:nth-child(odd) { border-right: 1px solid var(--line); }
-.registration-detail span { display: block; margin-bottom: 8px; color: var(--muted); font-size: 11px; }
-.registration-detail strong { color: var(--navy); font-size: 13px; font-weight: 650; }
-.registration-view-footer { display: flex; justify-content: flex-end; margin-top: 16px; }
-.registration-form { padding: 24px; }
-.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 22px; }
 .form-field { display: grid; min-width: 0; gap: 8px; color: var(--text); font-size: 12px; font-weight: 650; }
 .form-field > span:first-child { display: inline-flex; gap: 4px; }
 .form-field > span:first-child b { color: #d43b36; }
 .form-field input, .form-field select { width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; outline: 0; color: var(--text); background: var(--surface); font-size: 13px; font-weight: 400; }
 .form-field input:focus, .form-field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(59 130 246 / 14%); }
 .form-field input::placeholder { color: #94a3b8; }
-.form-field select:disabled { color: #8c9bb2; background: #f8fafc; }
 .form-field input[aria-invalid="true"], .form-field select[aria-invalid="true"] { border-color: #c4453e; }
-.field-error { color: #a8322b; font-size: 11px; font-weight: 500; }
-.form-radio-field { min-width: 0; margin: 0; padding: 0; border: 0; }
-.form-radio-field legend { padding: 0; color: var(--text); font-size: 12px; font-weight: 650; }
-.form-radio-field legend b { color: #d43b36; }
-.form-radio-options { display: flex; min-height: 44px; align-items: center; gap: 24px; }
-.form-radio-options label { display: flex; min-height: 44px; align-items: center; gap: 8px; color: var(--text); cursor: pointer; font-size: 13px; font-weight: 400; }
-.form-radio-options input[type="radio"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.form-field-error { color: #b42318; font-size: 11px; font-weight: 500; line-height: 1.4; }
 .error-state { flex-direction: column; color: #913d34; }
 .error-state .secondary-button { margin-top: 3px; }
-.select-control { position: relative; display: block; }
-.select-control select { appearance: none; padding-right: 36px; }
-.select-control > svg { position: absolute; top: 14px; right: 12px; color: var(--blue); pointer-events: none; }
-.form-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 23px; padding-top: 18px; border-top: 1px solid var(--line); }
-.form-footer p { margin: 0; color: var(--muted); font-size: 11px; }
-.registration-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 9px; }
 .primary-button, .secondary-button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; border: 1px solid transparent; border-radius: 7px; font-size: 12px; font-weight: 700; transition: background .15s, transform .15s; }
 .primary-button { color: #fff; background: var(--accent); }
 .primary-button:hover:not(:disabled) { background: #2563eb; transform: translateY(-1px); }
 .secondary-button { border-color: var(--line); color: var(--navy); background: var(--surface); }
 .secondary-button:hover:not(:disabled) { background: var(--active); }
-.submit-button { min-width: 190px; }
-.settings-panel { max-width: 760px; }
-.settings-content { display: grid; gap: 0; padding: 0 20px 20px; }
-.settings-section { display: grid; gap: 9px; padding: 20px 0; border-bottom: 1px solid var(--line); }
-.settings-section h3 { margin: 0; color: var(--navy); font-size: 14px; }
-.settings-section > p { margin: 0; color: var(--muted); font-size: 11px; }
-.settings-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 13px; margin-top: 4px; }
-.settings-form > button { justify-self: start; }
-.settings-form-actions { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 8px; }
-.settings-form input[readonly] { color: #64748b; background: #f5f7fb; }
-.account-settings { border-bottom: 0; }
-.account-settings button { justify-self: start; margin-top: 4px; }
+.student-settings-page { display: grid; width: min(100%, 760px); gap: 16px; }
+.student-settings-card { display: grid; gap: 17px; padding: 20px; }
+.student-settings-card > h2 { margin: 0; color: var(--navy); font-size: 15px; }
+.student-account-settings { display: grid; gap: 13px; margin: 0; }
+.student-account-settings > div { display: grid; grid-template-columns: minmax(130px, 1fr) 2fr; gap: 12px; }
+.student-account-settings dt { color: var(--muted); font-size: 12px; }
+.student-account-settings dd { overflow-wrap: anywhere; margin: 0; color: var(--navy); font-size: 13px; font-weight: 600; }
+.student-settings-card form { display: grid; gap: 17px; }
+.student-settings-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.student-settings-fields.password-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.student-settings-fields .form-field { gap: 7px; }
+.settings-field-note { color: var(--muted); font-size: 11px; font-weight: 400; }
+.student-settings-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.settings-feedback { margin: 0; padding: 10px 12px; border: 1px solid; border-radius: 8px; font-size: 12px; }
 .notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 18px; padding: 12px 14px; border: 1px solid; border-radius: 9px; font-size: 12px; }
 .notice button { display: grid; place-items: center; border: 0; color: inherit; background: transparent; }
 .error-notice { border-color: #fee4e2; color: #b42318; background: #fef3f2; }
@@ -226,17 +208,12 @@ button:disabled { cursor: not-allowed; opacity: .6; }
   .student-page-intro-icon { width: 40px; height: 40px; }
   .stats-grid { grid-template-columns: 1fr; gap: 10px; }
   .stat-card { min-height: 78px; }
-  .registration-form { padding: 18px 15px; }
-  .registration-view { padding: 15px; }
-  .registration-view-grid { grid-template-columns: minmax(0, 1fr); }
-  .registration-detail:nth-child(odd) { border-right: 0; }
-  .registration-detail:nth-child(odd) { border-right: 0; }
-  .form-grid, .settings-form { grid-template-columns: minmax(0, 1fr); gap: 15px; }
+  .student-settings-card { padding: 16px; }
+  .student-settings-fields,
+  .student-settings-fields.password-fields { grid-template-columns: minmax(0, 1fr); gap: 13px; }
+  .student-account-settings > div { grid-template-columns: minmax(100px, 1fr) 1.5fr; }
+  .settings-form { grid-template-columns: minmax(0, 1fr); gap: 15px; }
   .settings-form-actions { grid-column: 1; }
-  .form-footer { align-items: stretch; flex-direction: column; }
-  .registration-actions { flex-direction: column-reverse; }
-  .registration-actions > button, .submit-button { width: 100%; }
-  .form-footer p { line-height: 1.5; }
   .login-card { padding: 25px 22px; }
 }
 @media (max-width: 360px) {
@@ -270,18 +247,15 @@ html[data-theme='dark'] .topbar,
 html[data-theme='dark'] .student-page-intro,
 html[data-theme='dark'] .panel,
 html[data-theme='dark'] .stat-card,
-html[data-theme='dark'] .registration-view-grid,
-html[data-theme='dark'] .registration-detail,
 html[data-theme='dark'] .login-card,
 html[data-theme='dark'] .login-navigation-link { border-color: var(--line); color: var(--text); background-color: var(--surface); }
-html[data-theme='dark'] :is(.topbar-page-title strong, .student-page-intro h1, .panel-heading, .stat-card, .registration-meta-content strong, .registration-detail strong, .secondary-button, .password-visibility:hover) { color: var(--text); }
+html[data-theme='dark'] :is(.topbar-page-title strong, .student-page-intro h1, .panel-heading, .stat-card, .registration-meta-content strong, .secondary-button, .password-visibility:hover) { color: var(--text); }
 html[data-theme='dark'] .panel-heading { border-color: var(--line); background: var(--surface); }
 html[data-theme='dark'] .menu-toggle,
 html[data-theme='dark'] .top-avatar,
 html[data-theme='dark'] .student-page-intro-icon,
 html[data-theme='dark'] .secondary-button,
 html[data-theme='dark'] .login-navigation-link { border-color: var(--line); color: #b8d5fa; background: #1b2c43; }
-html[data-theme='dark'] .form-field select:disabled,
 html[data-theme='dark'] .settings-form input[readonly] { color: #a7b5c8; background: #1b2b40; }
 html[data-theme='dark'] .is-registered { border-color: #235a41; color: #a7e6be; background: #173829; }
 html[data-theme='dark'] .is-pending { border-color: #665027; color: #f2d18a; background: #3a301b; }
@@ -317,9 +291,7 @@ html[data-theme='dark'] .system-status-banner.error { background: #7a252d; }
   .login-navigation-link { min-height: 48px; }
   .primary-button,
   .secondary-button { min-height: 44px; }
-  .registration-view-footer,
   .settings-form-actions { flex-wrap: wrap; }
-  .registration-view-footer > button,
   .settings-form-actions > button { min-height: 44px; }
   .password-visibility { width: 44px; height: 44px; }
 }

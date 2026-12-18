@@ -1,11 +1,16 @@
 import {
   AlignmentType,
   Document,
+  Footer,
   HeadingLevel,
+  PageNumber,
+  PageOrientation,
   Packer,
   Paragraph,
+  Run,
   Table,
   TableCell,
+  TextRun,
   TableRow,
   WidthType,
 } from 'docx';
@@ -24,17 +29,49 @@ function saveBlob(blob, filename) {
 }
 
 function departmentName(student) {
-  return student.department?.name || student.departmentName || '-';
+  return student.department?.name || student.departmentName || 'N/A';
 }
 
 function locationName(student, key) {
-  return student[key]?.name || student[`${key}Name`] || '-';
+  return student[key]?.name || student[`${key}Name`] || 'N/A';
 }
 
+function studentFullName(student) {
+  return [student.firstName, student.middleName, student.lastName]
+    .filter(Boolean)
+    .join(' ')
+    .trim() || 'N/A';
+}
+
+function studentExportValues(student, index) {
+  return [
+    index + 1,
+    studentFullName(student),
+    student.firstName || 'N/A',
+    student.middleName || 'N/A',
+    student.lastName || 'N/A',
+    student.email || 'N/A',
+    student.phoneNumber || 'N/A',
+    genderLabel(student.gender) === 'Not provided' ? 'N/A' : genderLabel(student.gender),
+    departmentName(student),
+    student.yearLevel || 'N/A',
+    locationName(student, 'region'),
+    locationName(student, 'zone'),
+    locationName(student, 'woreda'),
+    registrationDate(student.registrationDate),
+  ];
+}
+
+const STUDENT_EXPORT_HEADERS = [
+  'No.', 'Full Name', 'First Name', 'Middle Name', 'Last Name', 'Email', 'Mobile Number', 'Gender',
+  'Department', 'Year Level', 'Region', 'Zone', 'Woreda', 'Registration Date',
+];
+
 function registrationDate(value) {
+  if (!value) return 'N/A';
   const date = new Date(value);
   return Number.isNaN(date.getTime())
-    ? '-'
+    ? 'N/A'
     : new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
@@ -54,66 +91,68 @@ function countBy(students, getName) {
 
 function cell(value, header = false) {
   return new TableCell({
-    children: [new Paragraph({ text: String(value ?? '-'), bold: header })],
-    shading: header ? { fill: 'E8EFE9' } : undefined,
+    children: [new Paragraph({
+      children: [new TextRun({
+        text: String(value ?? 'N/A'),
+        bold: header,
+        color: header ? 'FFFFFF' : '1E293B',
+        size: 14,
+      })],
+      spacing: { before: 0, after: 0 },
+    })],
+    shading: header ? { fill: '17365D' } : undefined,
     verticalAlign: 'center',
   });
 }
 
 export async function createStudentsWordBlob(students, departmentLabel) {
-  const exportDate = new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date());
+  const printDate = new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date());
   const rows = [
     new TableRow({
       tableHeader: true,
-      children: [
-        'No.', 'First Name', 'Last Name', 'Gender', 'Phone Number', 'Department', 'Region', 'Zone', 'Woreda', 'Registration Date', 'Status',
-      ].map((label) => cell(label, true)),
+      children: STUDENT_EXPORT_HEADERS.map((label) => cell(label, true)),
     }),
     ...students.map((student, index) => new TableRow({
-      children: [
-        index + 1,
-        student.firstName,
-        student.lastName,
-        genderLabel(student.gender),
-        student.phoneNumber,
-        departmentName(student),
-        locationName(student, 'region'),
-        locationName(student, 'zone'),
-        locationName(student, 'woreda'),
-        registrationDate(student.registrationDate),
-        student.registrationStatus || 'Pending',
-      ].map((value) => cell(value)),
+      children: studentExportValues(student, index).map((value) => cell(value)),
     })),
   ];
 
   const documentFile = new Document({
     sections: [{
+      properties: {
+        page: {
+          size: { width: 16838, height: 11906, orientation: PageOrientation.LANDSCAPE },
+          margin: { top: 420, right: 360, bottom: 600, left: 360, header: 180, footer: 240 },
+        },
+      },
+      footers: {
+        default: new Footer({
+          children: [new Paragraph({
+            alignment: AlignmentType.RIGHT,
+            children: [
+              new TextRun({ text: 'Page ', size: 14 }),
+              new Run({ children: [PageNumber.CURRENT] }),
+              new TextRun({ text: ' of ', size: 14 }),
+              new Run({ children: [PageNumber.TOTAL_PAGES] }),
+            ],
+          })],
+        }),
+      },
       children: [
         new Paragraph({
-          text: 'Mekdela Amba Campus Gubae',
+          text: 'Student Information',
           heading: HeadingLevel.HEADING_1,
           alignment: AlignmentType.CENTER,
         }),
         new Paragraph({
-          text: 'መቅደላ አምባ ግቢ ጉባኤ',
+          text: `${departmentLabel || 'All Departments'} · Print date: ${printDate}`,
           alignment: AlignmentType.CENTER,
+          spacing: { after: 180 },
         }),
-        new Paragraph({
-          text: `Student Registration Report${departmentLabel ? ` | ${departmentLabel}` : ''}`,
-          heading: HeadingLevel.HEADING_2,
-          alignment: AlignmentType.CENTER,
-          spacing: { after: 300 },
-        }),
-        new Paragraph({
-          text: `Export date: ${exportDate}`,
-          alignment: AlignmentType.CENTER,
-          spacing: { after: 240 },
-        }),
-        new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE } }),
-        new Paragraph({
-          text: `Total students: ${students.length}`,
-          alignment: AlignmentType.RIGHT,
-          spacing: { before: 240 },
+        new Table({
+          rows,
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          columnWidths: [420, 1600, 1150, 1150, 1150, 1750, 1300, 700, 1400, 1000, 1050, 1050, 1050, 1348],
         }),
       ],
     }],
@@ -123,7 +162,7 @@ export async function createStudentsWordBlob(students, departmentLabel) {
 }
 
 export async function exportStudentsToWord(students, departmentLabel) {
-  saveBlob(await createStudentsWordBlob(students, departmentLabel), 'mekdela-student-registration.docx');
+  saveBlob(await createStudentsWordBlob(students, departmentLabel), 'mekdela-student-information.docx');
 }
 
 function xmlEscape(value) {
@@ -219,29 +258,14 @@ function stylesXml() {
 }
 
 function studentCells(student, index) {
-  return [
-    index + 1,
-    student.firstName,
-    student.lastName,
-    genderLabel(student.gender),
-    student.phoneNumber,
-    departmentName(student),
-    locationName(student, 'region'),
-    locationName(student, 'zone'),
-    locationName(student, 'woreda'),
-    registrationDate(student.registrationDate),
-    student.registrationStatus || 'Pending',
-  ];
+  return studentExportValues(student, index);
 }
 
 function createStudentWorkbookSheets(students, departmentLabel) {
   const exportDate = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeStyle: 'short' }).format(new Date());
-  const studentHeaders = [
-    'No.', 'First Name', 'Last Name', 'Gender', 'Phone Number', 'Department',
-    'Region', 'Zone', 'Woreda', 'Registration Date', 'Status',
-  ];
+  const studentHeaders = STUDENT_EXPORT_HEADERS;
   const studentRows = [
-    ['Mekdela Amba Campus Gubae'],
+    ['Student Information'],
     [`Department filter: ${departmentLabel || 'All Departments'}`],
     [`Export date: ${exportDate}`],
     ['Total students', students.length],
@@ -266,7 +290,7 @@ function createStudentWorkbookSheets(students, departmentLabel) {
   return [
     worksheetXml({
       rows: studentRows,
-      widths: [8, 18, 18, 12, 18, 24, 20, 20, 20, 24, 18],
+      widths: [8, 24, 18, 18, 18, 30, 19, 12, 24, 18, 20, 20, 20, 26],
       headerRow: 6,
       freezeRow: 6,
     }),
@@ -317,51 +341,118 @@ export function createStudentsExcelArchive(students, departmentLabel) {
   ), { level: 6 });
 }
 
+function csvCell(value) {
+  let text = String(value ?? '');
+  if (/^\s*[=+\-@]/.test(text)) text = `'${text}`;
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
+export function createStudentsCsv(students) {
+  const rows = [
+    STUDENT_EXPORT_HEADERS,
+    ...students.map(studentExportValues),
+  ];
+  return `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
+}
+
+export function createStudentsPrintableHtml(students, departmentLabel) {
+  const printDate = new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date());
+  const columnWidths = [3, 10, 6, 6, 6, 12, 9, 5, 9, 7, 6, 6, 6, 9];
+  const headerCells = STUDENT_EXPORT_HEADERS.map((label) => `<th scope="col">${xmlEscape(label)}</th>`).join('');
+  const rows = students.map((student, index) => (
+    `<tr>${studentExportValues(student, index).map((value) => (
+      `<td title="${xmlEscape(value)}"><span>${xmlEscape(value)}</span></td>`
+    )).join('')}</tr>`
+  )).join('');
+  const colgroup = columnWidths.map((width) => `<col style="width:${width}%">`).join('');
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Student Information</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:18px;color:#1e293b;font:8pt Arial,sans-serif}
+h1{margin:0;color:#17365d;font-size:18pt}body>header{margin-bottom:14px;padding-bottom:8px;border-bottom:2px solid #2563eb}
+body>header p{margin:5px 0 0;color:#475569;font-size:8pt}.student-table{width:100%;table-layout:fixed;border-collapse:collapse}
+thead{display:table-header-group}th{padding:6px 4px;border:1px solid #17365d;color:#fff;background:#17365d;font-size:7pt;text-align:left;white-space:nowrap}
+td{height:25px;padding:4px;border:1px solid #cbd5e1;text-align:left;vertical-align:middle;white-space:nowrap}
+td span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}tbody tr:nth-child(even){background:#f1f5f9}
+@page{size:landscape;margin:10mm 8mm 14mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:7pt Arial,sans-serif;color:#475569}}
+@media print{body{padding:0}tr{break-inside:avoid}}
+</style></head><body><header><h1>Student Information</h1><p>${xmlEscape(departmentLabel || 'All Departments')} · ${students.length} students · Print date: ${xmlEscape(printDate)}</p></header>
+<table class="student-table"><colgroup>${colgroup}</colgroup><thead><tr>${headerCells}</tr></thead><tbody>${rows}</tbody></table></body></html>`;
+}
+
+export function printStudentsToPdf(students, departmentLabel) {
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) throw new Error('Allow pop-ups to print or save this report as PDF.');
+  printWindow.document.open();
+  printWindow.document.write(createStudentsPrintableHtml(students, departmentLabel));
+  printWindow.document.close();
+  window.setTimeout(() => {
+    printWindow.focus();
+    printWindow.print();
+  }, 300);
+}
+
 export function createStudentsSvg(students, departmentLabel) {
-  const yearLevels = ['Remedial', '12th Grade', '1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'];
-  const counts = new Map(yearLevels.map((level) => [level, 0]));
-  let otherCount = 0;
-  for (const student of students) {
-    const level = student.yearLevel || student.year_level;
-    if (counts.has(level)) counts.set(level, counts.get(level) + 1);
-    else otherCount += 1;
-  }
-  if (otherCount) counts.set('Other / unspecified', otherCount);
-  const entries = [...counts.entries()];
-  const width = 1000;
-  const top = 118;
-  const rowHeight = 46;
-  const height = top + entries.length * rowHeight + 44;
-  const maxCount = Math.max(1, ...entries.map(([, count]) => count));
-  const bars = entries.map(([label, count], index) => {
-    const y = top + index * rowHeight;
-    const barWidth = count ? Math.max(4, (count / maxCount) * 520) : 0;
-    return `<text x="34" y="${y + 22}" fill="#334155" font-size="16">${xmlEscape(label)}</text>
-      <rect x="320" y="${y}" width="520" height="28" rx="6" fill="#e2e8f0"/>
-      <rect x="320" y="${y}" width="${barWidth}" height="28" rx="6" fill="#2563eb"/>
-      <text x="864" y="${y + 21}" fill="#0f172a" font-size="15" font-weight="700">${count}</text>`;
+  const widths = [55, 170, 120, 120, 120, 210, 135, 85, 180, 120, 125, 125, 125, 290];
+  const width = 2050;
+  const tableX = 30;
+  const titleY = 38;
+  const tableY = 92;
+  const headerHeight = 38;
+  const rowHeight = 32;
+  const height = tableY + headerHeight + (students.length * rowHeight) + 28;
+  const printDate = new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date());
+  const subtitle = `${departmentLabel || 'All Departments'} · ${students.length} students · Print date: ${printDate}`;
+  let x = tableX;
+  const header = STUDENT_EXPORT_HEADERS.map((label, index) => {
+    const columnWidth = widths[index];
+    const cell = `<rect x="${x}" y="${tableY}" width="${columnWidth}" height="${headerHeight}" fill="#17365d" stroke="#fff"/>
+      <text x="${x + 6}" y="${tableY + 24}" fill="#fff" font-size="10" font-weight="700">${xmlEscape(label)}</text>`;
+    x += columnWidth;
+    return cell;
   }).join('');
-  const subtitle = `Department: ${departmentLabel || 'All Departments'} · ${students.length} students`;
+  const body = students.map((student, rowIndex) => {
+    const y = tableY + headerHeight + rowIndex * rowHeight;
+    let cellX = tableX;
+    return studentExportValues(student, rowIndex).map((value, columnIndex) => {
+      const columnWidth = widths[columnIndex];
+      const shown = truncateSvgText(value, columnWidth);
+      const cell = `<rect x="${cellX}" y="${y}" width="${columnWidth}" height="${rowHeight}" fill="${rowIndex % 2 ? '#f1f5f9' : '#fff'}" stroke="#cbd5e1"/>
+        <text x="${cellX + 6}" y="${y + 21}" fill="#1e293b" font-size="10">${xmlEscape(shown)}<title>${xmlEscape(value)}</title></text>`;
+      cellX += columnWidth;
+      return cell;
+    }).join('');
+  }).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="chart-title chart-description">
-  <title id="chart-title">Students by Year Level</title>
-  <desc id="chart-description">${xmlEscape(subtitle)}</desc>
-  <rect width="100%" height="100%" fill="#ffffff"/>
-  <text x="34" y="46" fill="#17365d" font-family="Arial, sans-serif" font-size="25" font-weight="700">Students by Year Level</text>
-  <text x="34" y="78" fill="#64748b" font-family="Arial, sans-serif" font-size="15">${xmlEscape(subtitle)}</text>
-  <g font-family="Arial, sans-serif">${bars}</g>
+<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="student-report-title student-report-description">
+  <title id="student-report-title">Student Information</title>
+  <desc id="student-report-description">${xmlEscape(subtitle)}</desc>
+  <rect width="100%" height="100%" fill="#fff"/>
+  <text x="${tableX}" y="${titleY}" fill="#17365d" font-family="Arial, sans-serif" font-size="22" font-weight="700">Student Information</text>
+  <text x="${tableX}" y="66" fill="#475569" font-family="Arial, sans-serif" font-size="12">${xmlEscape(subtitle)}</text>
+  <g font-family="Arial, sans-serif">${header}${body}</g>
 </svg>`;
+}
+
+function truncateSvgText(value, width) {
+  const characters = Array.from(String(value));
+  const limit = Math.max(4, Math.floor((width - 12) / 5.8));
+  return characters.length > limit ? `${characters.slice(0, limit - 1).join('')}…` : String(value);
 }
 
 export function exportStudentsToExcel(students, departmentLabel) {
   const archive = createStudentsExcelArchive(students, departmentLabel);
   saveBlob(new Blob([archive], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  }), 'mekdela-student-registration.xlsx');
+  }), 'mekdela-student-information.xlsx');
+}
+
+export function exportStudentsToCsv(students) {
+  saveBlob(new Blob([createStudentsCsv(students)], { type: 'text/csv;charset=utf-8' }), 'mekdela-student-information.csv');
 }
 
 export function exportStudentsToSvg(students, departmentLabel) {
   saveBlob(new Blob([createStudentsSvg(students, departmentLabel)], {
     type: 'image/svg+xml;charset=utf-8',
-  }), 'mekdela-student-year-levels.svg');
+  }), 'mekdela-student-information.svg');
 }

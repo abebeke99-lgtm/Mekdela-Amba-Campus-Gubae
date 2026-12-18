@@ -4,7 +4,7 @@ import helmet from 'helmet';
 import { pool } from './db.js';
 import { errorHandler, HttpError } from './errors.js';
 import { sessionMiddleware } from './sessions.js';
-import systemRoutes from './routes/system.js';
+import systemRoutes, { healthCheck } from './routes/system.js';
 import authRoutes from './routes/auth.js';
 import referenceRoutes from './routes/reference.js';
 import contactRoutes from './routes/contact.js';
@@ -47,6 +47,7 @@ app.use(cors({
 app.use(express.json({ limit: '32kb', strict: true }));
 
 app.use('/api', systemRoutes);
+app.get('/health', healthCheck);
 
 app.use('/api', function enforceBrowserOrigin(request, _response, next) {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) return next();

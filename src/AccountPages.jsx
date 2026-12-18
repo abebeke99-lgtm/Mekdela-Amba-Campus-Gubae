@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -10,8 +10,13 @@ import { api } from './services/api.js';
 import { subscribeToDepartmentUpdates } from './services/departmentEvents.js';
 import { passwordLengthError } from './utils/passwordValidation.js';
 import { GENDER_OPTIONS } from './utils/studentFields.js';
-import { useTranslation } from './i18n/TranslationProvider.jsx';
+import { YEAR_LEVELS } from '../shared/yearLevels.js';
+import { translateText, useTranslation } from './i18n/TranslationProvider.jsx';
 import './account-pages.css';
+
+function amharicText(value) {
+  return translateText(value, 'am');
+}
 
 function dashboardPath(role) {
   if (role === 'admin') return '/admin/dashboard';
@@ -53,13 +58,13 @@ export function LoginPage() {
     const loginIdentifier = String(formData.get('identifier') || '').trim();
     const loginPassword = String(formData.get('password') || '');
     try {
-      const { user } = await api.unifiedLogin(loginIdentifier, loginPassword);
+      const { user, redirectTo } = await api.unifiedLogin(loginIdentifier, loginPassword);
       const path = dashboardPath(user?.role);
       if (!path) {
         setError('The server returned an invalid account role.');
         return;
       }
-      window.location.replace(path);
+      window.location.replace(redirectTo === path ? redirectTo : path);
     } catch (requestError) {
       setError(requestError.message || 'Unable to sign in. Please try again.');
     } finally {
@@ -83,12 +88,12 @@ export function LoginPage() {
         <div className="account-login-layout">
           <section className="account-card account-login-card" aria-labelledby="login-title">
             <div className="account-heading">
-              <h1 id="login-title">{t('Sign in')}</h1>
+              <h1 id="login-title">{t('Sign In')}</h1>
             </div>
             {registered && (
               <div className="account-notice account-notice-success" role="status">
                 <CheckCircle2 size={18} />
-                <span>{t('Registration complete. Sign in with your first name and password.')}</span>
+                <span>{t('Registration complete. Sign in with your username or first name and password.')}</span>
               </div>
             )}
             {error && <div className="account-notice account-notice-error" role="alert">{t(error)}</div>}
@@ -100,6 +105,7 @@ export function LoginPage() {
                   name="identifier"
                   value={identifier}
                   onChange={(event) => setIdentifier(event.target.value)}
+                  placeholder={t('Enter your username or first name')}
                   required
                   maxLength={80}
                 />
@@ -129,7 +135,7 @@ export function LoginPage() {
   );
 }
 
-function SelectField({ label, name, value, options, onChange, disabled, required = true, invalid = false, placeholder = 'Select an option' }) {
+function SelectField({ label, name, value, options, onChange, disabled, required = true, invalid = false, placeholder = 'Select an option', loading = false, loadingLabel = 'Loading departments…' }) {
   const { t } = useTranslation();
   return (
     <label>
@@ -137,15 +143,16 @@ function SelectField({ label, name, value, options, onChange, disabled, required
       <select name={name} value={value} onChange={onChange} required={required} disabled={disabled} aria-invalid={invalid}>
         <option value="">{t(placeholder)}</option>
         {options.map((option) => (
-          <option key={option.id} value={option.id}>{option.name}</option>
+          <option key={option.id} value={option.id}>{t(option.name)}</option>
         ))}
       </select>
+      {loading && <small className="account-select-loading" role="status"><span className="loader" />{t(loadingLabel)}</small>}
     </label>
   );
 }
 
 function ReferenceError({ message, onRetry }) {
-  const { t } = useTranslation();
+  const t = amharicText;
   return (
     <div className="account-reference-error" role="alert">
       <span>{t(message)}</span>
@@ -159,12 +166,12 @@ export function RegistrationPage() {
   const [departments, setDepartments] = useState([]);
   const [departmentError, setDepartmentError] = useState('');
   const [departmentId, setDepartmentId] = useState('');
-  const [yearLevel, setYearLevel] = useState('');
+  const [departmentRetry, setDepartmentRetry] = useState(0);
   const [loadingDepartments, setLoadingDepartments] = useState(true);
-  const [referenceRetry, setReferenceRetry] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -179,53 +186,57 @@ export function RegistrationPage() {
         if (!controller.signal.aborted) setLoadingDepartments(false);
       });
     return () => controller.abort();
-  }, [referenceRetry]);
+  }, [departmentRetry]);
 
   useEffect(() => subscribeToDepartmentUpdates(() => {
-    setReferenceRetry((attempt) => attempt + 1);
+    setDepartmentRetry((attempt) => attempt + 1);
   }), []);
 
   useEffect(() => {
     function refreshVisibleRegistrationOptions() {
       if (document.visibilityState === 'visible') {
-        setReferenceRetry((attempt) => attempt + 1);
+        setDepartmentRetry((attempt) => attempt + 1);
       }
     }
     window.addEventListener('focus', refreshVisibleRegistrationOptions);
-    const interval = window.setInterval(refreshVisibleRegistrationOptions, 30000);
     return () => {
       window.removeEventListener('focus', refreshVisibleRegistrationOptions);
-      window.clearInterval(interval);
     };
   }, []);
 
   async function submit(event) {
     event.preventDefault();
+    if (submittingRef.current) return;
     setError('');
     setFieldErrors({});
     const values = Object.fromEntries(new FormData(event.currentTarget).entries());
     const nextErrors = {};
     const firstName = String(values.firstName || '').trim();
+    const middleName = String(values.middleName || '').trim();
     const lastName = String(values.lastName || '').trim();
+    const email = String(values.email || '').trim();
     const phoneNumber = String(values.phoneNumber || '').trim();
     const gender = String(values.gender || '');
-    const departmentRequired = !['Remedial', '12th Grade'].includes(yearLevel);
+    const yearLevel = String(values.yearLevel || '');
     if (!firstName) nextErrors.firstName = 'First name is required.';
     else if (!/^[\p{L}\p{M} ]+$/u.test(firstName)) {
       nextErrors.firstName = 'Enter your name using letters only.';
+    }
+    if (!middleName) nextErrors.middleName = 'Middle name is required.';
+    else if (!/^[\p{L}\p{M} ]+$/u.test(middleName)) {
+      nextErrors.middleName = 'Enter your name using letters only.';
     }
     if (!lastName) nextErrors.lastName = 'Last name is required.';
     else if (!/^[\p{L}\p{M} ]+$/u.test(lastName)) {
       nextErrors.lastName = 'Enter your name using letters only.';
     }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) nextErrors.email = 'Enter a valid email address.';
     if (!/^0[79][0-9]{8}$/.test(phoneNumber)) {
       nextErrors.phoneNumber = 'Enter 10 digits starting with 09 or 07.';
     }
     if (!GENDER_OPTIONS.some((option) => option.value === gender)) nextErrors.gender = 'Please select M or F.';
-    if (!['Remedial', '12th Grade', '1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'].includes(yearLevel)) {
-      nextErrors.yearLevel = 'Select a year level.';
-    }
-    if (departmentRequired && !departmentId) nextErrors.departmentId = 'Select a department.';
+    if (!YEAR_LEVELS.includes(yearLevel)) nextErrors.yearLevel = 'Select a year level.';
+    if (!departmentId) nextErrors.departmentId = 'Select a department.';
     const passwordError = passwordLengthError(String(values.password || ''));
     if (passwordError) nextErrors.password = passwordError;
     for (const [field, label] of [
@@ -242,25 +253,35 @@ export function RegistrationPage() {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       await api.registerStudent({
-        ...values,
         firstName,
+        middleName,
         lastName,
+        email: email || null,
         phoneNumber,
         gender,
         yearLevel,
-        departmentId: departmentRequired ? departmentId : null,
+        departmentId,
         regionName: String(values.regionName || '').trim(),
         zoneName: String(values.zoneName || '').trim(),
         woredaName: String(values.woredaName || '').trim(),
+        password: String(values.password || ''),
       });
       window.location.replace('/login?registered=1');
     } catch (requestError) {
-      setError(requestError.message || 'Unable to complete registration. Please try again.');
+      const duplicateMessage = requestError.status === 409
+        && requestError.details?.existingStudentId
+        ? requestError.details.duplicateField === 'email'
+          ? 'A student with this email address is already registered.'
+          : 'A student with this mobile number is already registered.'
+        : null;
+      setError(duplicateMessage || requestError.message || 'Unable to complete registration. Please try again.');
       setFieldErrors(requestError.details?.fieldErrors || {});
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -283,6 +304,14 @@ export function RegistrationPage() {
             {fieldErrors.firstName && <small className="account-field-error">{t(fieldErrors.firstName)}</small>}
           </label>
           <label>
+            <span>{t('Middle Name')}</span>
+            <input name="middleName" autoComplete="additional-name" maxLength={80} required aria-invalid={Boolean(fieldErrors.middleName)} onChange={(event) => {
+              event.target.value = event.target.value.replace(/[^\p{L}\p{M} ]/gu, '');
+              setFieldErrors((current) => ({ ...current, middleName: undefined }));
+            }} />
+            {fieldErrors.middleName && <small className="account-field-error">{t(fieldErrors.middleName)}</small>}
+          </label>
+          <label>
             <span>{t('Last Name')}</span>
             <input name="lastName" autoComplete="family-name" maxLength={80} required aria-invalid={Boolean(fieldErrors.lastName)} onChange={(event) => {
               event.target.value = event.target.value.replace(/[^\p{L}\p{M} ]/gu, '');
@@ -290,58 +319,59 @@ export function RegistrationPage() {
             }} />
             {fieldErrors.lastName && <small className="account-field-error">{t(fieldErrors.lastName)}</small>}
           </label>
-          <label>
-            <span>{t('Mobile Phone')}</span>
-            <input name="phoneNumber" type="tel" inputMode="numeric" autoComplete="tel" maxLength={10} required aria-invalid={Boolean(fieldErrors.phoneNumber)} onChange={(event) => {
-              event.target.value = event.target.value.replace(/[^0-9]/g, '').slice(0, 10);
-              setFieldErrors((current) => ({ ...current, phoneNumber: undefined }));
-            }} />
-            {fieldErrors.phoneNumber && <small className="account-field-error">{t(fieldErrors.phoneNumber)}</small>}
-          </label>
           <fieldset className="account-gender-field" aria-invalid={Boolean(fieldErrors.gender)} aria-describedby={fieldErrors.gender ? 'registration-gender-error' : undefined}>
             <legend>{t('Gender')}</legend>
             <div className="account-gender-options">
-              {GENDER_OPTIONS.map(({ value }) => (
+              {GENDER_OPTIONS.map(({ value, label }) => (
                 <label key={value}>
                   <input type="radio" name="gender" value={value} required onChange={() => setFieldErrors((current) => ({ ...current, gender: undefined }))} />
-                  {value}
+                  {t(label)}
                 </label>
               ))}
             </div>
             {fieldErrors.gender && <small id="registration-gender-error" className="account-field-error" role="alert">{t(fieldErrors.gender)}</small>}
           </fieldset>
           <label>
-            <span>{t('Year Level')}</span>
-            <select name="yearLevel" value={yearLevel} required aria-invalid={Boolean(fieldErrors.yearLevel)} onChange={(event) => {
-              const nextYearLevel = event.target.value;
-              setYearLevel(nextYearLevel);
-              setFieldErrors((current) => ({ ...current, yearLevel: undefined, departmentId: undefined }));
-              if (['Remedial', '12th Grade'].includes(nextYearLevel)) setDepartmentId('');
-            }}>
-              <option value="">{t('Select Year Level')}</option>
-              {['Remedial', '12th Grade', '1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'].map((level) => <option key={level} value={level}>{t(level)}</option>)}
-            </select>
-            {fieldErrors.yearLevel && <small className="account-field-error">{t(fieldErrors.yearLevel)}</small>}
+            <span>{t('Email')}</span>
+            <input type="email" name="email" autoComplete="email" maxLength={254} aria-invalid={Boolean(fieldErrors.email)} onChange={() => setFieldErrors((current) => ({ ...current, email: undefined }))} />
+            {fieldErrors.email && <small className="account-field-error">{t(fieldErrors.email)}</small>}
+          </label>
+          <label>
+            <span>{t('Mobile Number')}</span>
+            <input name="phoneNumber" type="tel" inputMode="numeric" autoComplete="tel" maxLength={10} required aria-invalid={Boolean(fieldErrors.phoneNumber)} onChange={(event) => {
+              event.target.value = event.target.value.replace(/[^0-9]/g, '').slice(0, 10);
+              setFieldErrors((current) => ({ ...current, phoneNumber: undefined }));
+            }} />
+            {fieldErrors.phoneNumber && <small className="account-field-error">{t(fieldErrors.phoneNumber)}</small>}
           </label>
           <SelectField
             label="Department"
             name="departmentId"
             value={departmentId}
             options={departments}
-            disabled={loadingDepartments || departments.length === 0 || ['Remedial', '12th Grade'].includes(yearLevel)}
-            required={!['Remedial', '12th Grade'].includes(yearLevel)}
+            disabled={loadingDepartments || departments.length === 0}
+            required
             invalid={Boolean(fieldErrors.departmentId)}
             placeholder={loadingDepartments ? 'Loading departments…' : 'Select a department'}
+            loading={loadingDepartments}
             onChange={(event) => {
               setDepartmentId(event.target.value);
               setFieldErrors((current) => ({ ...current, departmentId: undefined }));
             }}
           />
-          {departmentError && <ReferenceError message={departmentError} onRetry={() => setReferenceRetry((attempt) => attempt + 1)} />}
+          {departmentError && <ReferenceError message={departmentError} onRetry={() => setDepartmentRetry((attempt) => attempt + 1)} />}
           {!loadingDepartments && !departmentError && !departments.length && (
-            <div className="account-reference-error" role="status"><span>{t('No active departments are available.')}</span><button type="button" onClick={() => setReferenceRetry((attempt) => attempt + 1)}>{t('Refresh')}</button></div>
+            <div className="account-reference-error" role="status"><span>{t('No active departments are available.')}</span><button type="button" onClick={() => setDepartmentRetry((attempt) => attempt + 1)}>{t('Refresh')}</button></div>
           )}
           {fieldErrors.departmentId && <small className="account-field-error">{t(fieldErrors.departmentId)}</small>}
+          <label>
+            <span>{t('Year Level')}</span>
+            <select name="yearLevel" defaultValue="" required aria-invalid={Boolean(fieldErrors.yearLevel)} onChange={() => setFieldErrors((current) => ({ ...current, yearLevel: undefined }))}>
+              <option value="" disabled>{t('Select Year Level')}</option>
+              {YEAR_LEVELS.map((level) => <option key={level} value={level}>{t(level)}</option>)}
+            </select>
+            {fieldErrors.yearLevel && <small className="account-field-error">{t(fieldErrors.yearLevel)}</small>}
+          </label>
           <label>
             <span>{t('Region')}</span>
             <input
@@ -383,6 +413,7 @@ export function RegistrationPage() {
             <PasswordField
               name="password"
               label="Password"
+              language="am"
               autoComplete="new-password"
               minLength={12}
               required
@@ -400,7 +431,7 @@ export function RegistrationPage() {
           <button
             className="account-submit account-registration-submit"
             type="submit"
-            disabled={submitting || (!['Remedial', '12th Grade'].includes(yearLevel) && (loadingDepartments || !departments.length))}
+            disabled={submitting || loadingDepartments || !departments.length || !departmentId}
           >
             {submitting ? t('Submitting registration…') : t('Create Student Account')} <ArrowRight size={17} />
           </button>

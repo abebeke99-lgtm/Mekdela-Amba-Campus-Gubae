@@ -3,28 +3,30 @@ import { api } from '../services/api.js';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
 
 const SystemStatusContext = createContext(null);
-const SYSTEM_STATUS_RETRY_DELAY_MS = 30_000;
 
 export function SystemStatusProvider({ children }) {
   const [status, setStatus] = useState({ isOpen: true, closedMessage: '', loading: true, error: '' });
-  const retryAfterRef = useRef(0);
   const inFlightRef = useRef(null);
   const refresh = useCallback(async (signal) => {
-    if (Date.now() < retryAfterRef.current) return;
     if (inFlightRef.current && !inFlightRef.current.signal?.aborted) {
       return inFlightRef.current.promise;
     }
 
     const request = { signal, promise: null };
+    setStatus((current) => ({ ...current, loading: true }));
     request.promise = (async () => {
       try {
         const { status: nextStatus } = await api.systemStatus(signal);
-        retryAfterRef.current = 0;
         setStatus({ ...nextStatus, loading: false, error: '' });
       } catch (error) {
         if (error?.name !== 'AbortError') {
-          retryAfterRef.current = Date.now() + SYSTEM_STATUS_RETRY_DELAY_MS;
-          setStatus((current) => ({ ...current, loading: false, error: 'Server offline' }));
+          setStatus((current) => ({
+            ...current,
+            loading: false,
+            error: error.status === 0 || [502, 503, 504].includes(error.status)
+              ? 'Server is starting, please wait a moment...'
+              : 'System status is unavailable right now.',
+          }));
         }
       } finally {
         if (inFlightRef.current === request) inFlightRef.current = null;
@@ -59,10 +61,13 @@ export function useSystemStatus() {
 }
 
 export function SystemStatusBanner() {
-  const { status } = useSystemStatus();
+  const { status, refresh } = useSystemStatus();
   const { t } = useTranslation();
-  if (status.loading || (!status.error && status.isOpen)) return null;
+  if (!status.error && (status.loading || status.isOpen)) return null;
   return <div className={`system-status-banner${status.error ? ' error' : ''}`} role="status">
-    {status.error ? t('Server offline') : (status.closedMessage || t('The system is currently closed.'))}
+    <span>{status.error ? t(status.error) : (status.closedMessage || t('The system is currently closed.'))}</span>
+    {status.error && <button type="button" onClick={() => refresh()} disabled={status.loading}>
+      {t(status.loading ? 'Retrying…' : 'Retry')}
+    </button>}
   </div>;
 }

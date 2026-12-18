@@ -19,8 +19,25 @@ export function databaseError(error) {
     if (error.constraint === 'admins_username_ci_uq') {
       return new HttpError(409, 'An administrator with this username already exists.');
     }
+    if (error.constraint === 'admins_phone_number_uq') {
+      return new HttpError(409, 'An administrator account already uses this phone number.', {
+        fieldErrors: { phoneNumber: 'This phone number is already registered.' },
+      });
+    }
+    if (error.constraint === 'admins_email_ci_uq') {
+      return new HttpError(409, 'An administrator account already uses this email address.', {
+        fieldErrors: { email: 'This email address is already registered.' },
+      });
+    }
     if (error.constraint === 'students_email_ci_uq') {
-      return new HttpError(409, 'A student account already uses this email address.');
+      return new HttpError(409, 'A student account already uses this email address.', {
+        fieldErrors: { email: 'A student account already uses this email address.' },
+      });
+    }
+    if (error.constraint === 'students_email_normalized_uq') {
+      return new HttpError(409, 'A student account already uses this email address.', {
+        fieldErrors: { email: 'A student with this email address is already registered.' },
+      });
     }
     return new HttpError(409, 'The submitted information conflicts with an existing record.');
   }

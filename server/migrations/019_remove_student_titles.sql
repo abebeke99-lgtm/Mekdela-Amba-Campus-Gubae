@@ -1,0 +1,5 @@
+ALTER TABLE students
+  DROP COLUMN IF EXISTS title;
+
+ALTER TABLE admins
+  DROP COLUMN IF EXISTS title;

@@ -20,23 +20,10 @@ import {
 
 const router = Router();
 const requireAdmin = requireRole('admin');
-const requireStudent = requireRole('student');
 
 async function listDepartments(_request, response) {
   const result = await routeDatabase().query(
     'SELECT id, name, is_active AS "isActive" FROM departments WHERE is_active = TRUE ORDER BY name',
-  );
-  response.json({ items: result.rows });
-}
-
-async function listStudentDepartments(request, response) {
-  const result = await routeDatabase().query(
-    `SELECT id, name, is_active AS "isActive"
-     FROM departments
-     WHERE is_active = TRUE
-        OR id = (SELECT department_id FROM students WHERE id = $1)
-     ORDER BY name`,
-    [request.auth.userId],
   );
   response.json({ items: result.rows });
 }
@@ -80,17 +67,16 @@ async function listWoredas(request, response) {
 }
 
 router.get('/admin/departments', requireAdmin, listAdminDepartments);
-router.get('/student/departments', requireStudent, listStudentDepartments);
 router.get('/departments', listDepartments);
 router.get('/locations/regions', listRegions);
 router.get('/locations/zones', listZones);
 router.get('/locations/woredas', listWoredas);
 router.get('/admin/locations/regions', requireAdmin, listRegions);
-router.get('/student/locations/regions', requireStudent, listRegions);
+router.get('/student/locations/regions', requireAdmin, listRegions);
 router.get('/admin/locations/zones', requireAdmin, listZones);
-router.get('/student/locations/zones', requireStudent, listZones);
+router.get('/student/locations/zones', requireAdmin, listZones);
 router.get('/admin/locations/woredas', requireAdmin, listWoredas);
-router.get('/student/locations/woredas', requireStudent, listWoredas);
+router.get('/student/locations/woredas', requireAdmin, listWoredas);
 
 router.post('/admin/departments', requireAdmin, async (request, response) => {
   const { name, isActive } = validate(departmentCreateSchema, request.body);
@@ -172,12 +158,19 @@ router.delete('/admin/departments/:id', requireAdmin, async (request, response) 
     );
     if (!department.rowCount) throw new HttpError(404, 'Department not found.');
 
-    const references = await client.query(
+    const studentReferences = await client.query(
       'SELECT count(*)::int AS total FROM students WHERE department_id = $1',
       [id],
     );
-    if (references.rows[0].total > 0) {
+    if (studentReferences.rows[0].total > 0) {
       throw new HttpError(409, 'This department has registered students and cannot be deleted. Deactivate it instead.');
+    }
+    const adminReferences = await client.query(
+      'SELECT count(*)::int AS total FROM admins WHERE department_id = $1',
+      [id],
+    );
+    if (adminReferences.rows[0].total > 0) {
+      throw new HttpError(409, 'This department has registered administrators and cannot be deleted. Deactivate it instead.');
     }
 
     await writeAudit(client, request, 'department.deleted', 'department', id);

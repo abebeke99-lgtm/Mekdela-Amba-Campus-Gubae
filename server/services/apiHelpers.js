@@ -1,5 +1,60 @@
 import { requirePool } from '../db.js';
 import { HttpError } from '../errors.js';
+import { normalizePhone } from '../validation.js';
+
+const studentIdentityConstraints = new Set([
+  'students_phone_number_uq',
+  'students_email_ci_uq',
+  'students_email_normalized_uq',
+]);
+
+export function normalizeStudentEmail(email) {
+  const normalized = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  return normalized || null;
+}
+
+async function findExistingStudent(database, identity) {
+  const result = await database.query(
+    `SELECT id,
+            CASE WHEN phone_number = $1 THEN 'phoneNumber' ELSE 'email' END AS duplicate_field
+     FROM students
+     WHERE phone_number = $1
+        OR ($2::text IS NOT NULL AND lower(btrim(email)) = $2)
+     ORDER BY CASE WHEN phone_number = $1 THEN 0 ELSE 1 END
+     LIMIT 1`,
+    [identity.phoneNumber, identity.email],
+  );
+  return result.rows[0] || null;
+}
+
+function studentDuplicateError(existing) {
+  const field = existing.duplicate_field;
+  return new HttpError(409, 'Student already registered.', {
+    existingStudentId: existing.id,
+    duplicateField: field,
+    fieldErrors: field === 'email'
+      ? { email: 'A student with this email address is already registered.' }
+      : { phoneNumber: 'A student with this mobile number is already registered.' },
+  });
+}
+
+export async function createStudentWithDuplicateCheck(database, input, create) {
+  const identity = {
+    phoneNumber: normalizePhone(input.phoneNumber),
+    email: normalizeStudentEmail(input.email),
+  };
+  const existing = await findExistingStudent(database, identity);
+  if (existing) throw studentDuplicateError(existing);
+
+  try {
+    return await create(identity);
+  } catch (error) {
+    if (error?.code !== '23505' || !studentIdentityConstraints.has(error.constraint)) throw error;
+    const concurrentDuplicate = await findExistingStudent(database, identity);
+    if (concurrentDuplicate) throw studentDuplicateError(concurrentDuplicate);
+    throw error;
+  }
+}
 
 export function routeDatabase() {
   return requirePool();
@@ -10,12 +65,17 @@ export function generatedStudentUsername(firstName, studentId) {
 }
 
 export function studentIdentity(row) {
+  const firstName = row.first_name || '';
+  const middleName = row.middle_name || '';
+  const lastName = row.last_name || '';
   return {
     id: row.id,
+    studentId: row.id,
     username: row.username,
-    firstName: row.first_name,
-    lastName: row.last_name,
-    name: `${row.first_name} ${row.last_name}`,
+    firstName: firstName || null,
+    middleName: middleName || null,
+    lastName: lastName || null,
+    name: [firstName, middleName, lastName].filter(Boolean).join(' '),
     email: row.email,
     role: 'student',
     isActive: row.is_active,
@@ -24,26 +84,33 @@ export function studentIdentity(row) {
 
 export function adminIdentity(row) {
   const firstName = row.first_name || '';
+  const middleName = row.middle_name || '';
   const lastName = row.last_name || '';
   return {
     id: row.id,
     username: row.username,
     firstName: firstName || null,
+    middleName: middleName || null,
     lastName: lastName || null,
-    name: `${firstName} ${lastName}`.trim() || row.username,
-    email: null,
+    name: `${firstName} ${middleName} ${lastName}`.trim() || row.username,
+    email: row.email || null,
     role: 'admin',
     isActive: row.is_active,
+    canManageRoles: row.can_manage_roles === true,
   };
 }
 
 export function studentRecord(row) {
   return {
     id: row.id,
+    studentId: row.student_id || row.id,
+    role: 'student',
     username: row.username,
     firstName: row.first_name,
+    middleName: row.middle_name,
     lastName: row.last_name,
     phoneNumber: row.phone_number,
+    mobileNumber: row.phone_number,
     email: row.email,
     gender: row.gender,
     yearLevel: row.year_level,
@@ -62,13 +129,36 @@ export function studentRecord(row) {
     registrationStatus: row.registration_status,
     isActive: row.is_active,
     registrationDate: row.created_at,
+    createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
-export async function findStudent(database, studentId) {
+export async function studentSchemaFeatures(database) {
   const result = await database.query(
-    `SELECT s.id, s.username, s.first_name, s.last_name, s.phone_number, s.email, s.is_active,
+    `SELECT
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = current_schema()
+           AND table_name = 'students' AND column_name = 'middle_name'
+       ) AS has_middle_name,
+       EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = current_schema()
+           AND table_name = 'students' AND column_name = 'email'
+       ) AS has_email`,
+  );
+  return result.rows[0];
+}
+
+export async function findStudent(database, studentId) {
+  const features = await studentSchemaFeatures(database);
+  const middleNameColumn = features.has_middle_name ? 's.middle_name' : 'NULL::text';
+  const emailColumn = features.has_email ? 's.email' : 'NULL::text';
+  const result = await database.query(
+    `SELECT s.id, s.username, s.first_name,
+            ${middleNameColumn} AS middle_name, s.last_name,
+            s.phone_number, ${emailColumn} AS email, s.is_active,
             s.gender, s.year_level,
             s.department_id, d.name AS department_name,
             s.region_id, r.name AS region_name,
@@ -84,6 +174,53 @@ export async function findStudent(database, studentId) {
     [studentId],
   );
   return result.rows[0] ? studentRecord(result.rows[0]) : null;
+}
+
+export async function findAdmin(database, adminId) {
+  const result = await database.query(
+    `SELECT a.id, a.username, a.first_name, a.middle_name, a.last_name,
+            a.phone_number, a.email, a.gender, a.is_active, a.created_at, a.updated_at,
+            a.department_id, d.name AS department_name,
+            a.year_level,
+            a.region_id, r.name AS region_name,
+            a.zone_id, z.name AS zone_name,
+            a.woreda_id, w.name AS woreda_name
+     FROM admins a
+     LEFT JOIN departments d ON d.id = a.department_id
+     LEFT JOIN regions r ON r.id = a.region_id
+     LEFT JOIN zones z ON z.id = a.zone_id
+     LEFT JOIN woredas w ON w.id = a.woreda_id
+     WHERE a.id = $1`,
+    [adminId],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    username: row.username,
+    firstName: row.first_name,
+    middleName: row.middle_name,
+    lastName: row.last_name,
+    phoneNumber: row.phone_number,
+    email: row.email,
+    gender: row.gender,
+    yearLevel: row.year_level,
+    departmentId: row.department_id,
+    department: row.department_id ? { id: row.department_id, name: row.department_name } : null,
+    departmentName: row.department_name,
+    regionId: row.region_id,
+    region: row.region_id ? { id: row.region_id, name: row.region_name } : null,
+    regionName: row.region_name,
+    zoneId: row.zone_id,
+    zone: row.zone_id ? { id: row.zone_id, name: row.zone_name } : null,
+    zoneName: row.zone_name,
+    woredaId: row.woreda_id,
+    woreda: row.woreda_id ? { id: row.woreda_id, name: row.woreda_name } : null,
+    woredaName: row.woreda_name,
+    isActive: row.is_active,
+    registrationDate: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 export async function requireActiveDepartment(database, departmentId) {

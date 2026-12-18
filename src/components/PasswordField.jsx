@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
-import { useTranslation } from '../i18n/TranslationProvider.jsx';
+import { translateText, useTranslation } from '../i18n/TranslationProvider.jsx';
 
 export default function PasswordField({
   name,
@@ -8,6 +8,7 @@ export default function PasswordField({
   shown: shownProp,
   onToggle,
   autoComplete,
+  language,
   id,
   className = '',
   toggleClassName = '',
@@ -18,7 +19,8 @@ export default function PasswordField({
   const [internalShown, setInternalShown] = useState(false);
   const shown = typeof shownProp === 'boolean' ? shownProp : internalShown;
   const inputId = id || (name ? `password-${name}` : `password-${generatedId}`);
-  const toggleLabel = t(shown ? 'Hide password' : 'Show password');
+  const translate = (value) => language ? translateText(value, language) : t(value);
+  const toggleLabel = translate(shown ? 'Hide password' : 'Show password');
 
   function toggleVisibility() {
     if (onToggle) onToggle();
@@ -32,7 +34,7 @@ export default function PasswordField({
         id={inputId}
         name={name}
         type={shown ? 'text' : 'password'}
-        aria-label={label ? t(label) : undefined}
+        aria-label={label ? translate(label) : undefined}
         autoComplete={autoComplete}
       />
       <button

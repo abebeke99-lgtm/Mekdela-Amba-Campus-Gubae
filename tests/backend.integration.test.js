@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 import request from 'supertest';
+import { YEAR_LEVELS } from '../shared/yearLevels.js';
 
 const integrationConfigured = Boolean(
   process.env.TEST_DATABASE_URL
@@ -59,6 +60,7 @@ const expectedDepartments = [
   'Geology',
   'Sport Science',
 ];
+const testYearLevels = YEAR_LEVELS;
 
 test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
   skip: integrationConfigured ? false : 'Set TEST_DATABASE_URL, TEST_ADMIN_USERNAME/PASSWORD, and TEST_SESSION_SECRET to run against the dedicated test database.',
@@ -83,10 +85,16 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
   assert.ok(migrationResult.rows.some((row) => row.version === '011_student_age_gender_standardization.sql'));
   assert.ok(migrationResult.rows.some((row) => row.version === '012_remove_student_age.sql'));
   assert.ok(migrationResult.rows.some((row) => row.version === '013_contact_mobile_phone.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '014_student_registration_fields.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '016_admin_registration_fields.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '017_standard_year_levels.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '018_student_title_options.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '019_remove_student_titles.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '020_year_level.sql'));
 
   const expectedColumns = {
-    admins: ['id', 'username', 'password_hash', 'created_at', 'updated_at', 'is_active', 'first_name', 'last_name'],
-    students: ['id', 'first_name', 'last_name', 'phone_number', 'email', 'department_id', 'region_id', 'zone_id', 'woreda_id', 'password_hash', 'registration_status', 'created_at', 'updated_at', 'is_active', 'username', 'gender', 'age', 'year_level'],
+    admins: ['id', 'username', 'password_hash', 'created_at', 'updated_at', 'is_active', 'first_name', 'middle_name', 'last_name', 'email', 'phone_number', 'gender', 'department_id', 'year_level', 'region_id', 'zone_id', 'woreda_id'],
+    students: ['id', 'first_name', 'middle_name', 'last_name', 'phone_number', 'email', 'department_id', 'region_id', 'zone_id', 'woreda_id', 'password_hash', 'registration_status', 'created_at', 'updated_at', 'is_active', 'username', 'gender', 'age', 'year_level'],
     departments: ['id', 'name', 'created_at', 'updated_at', 'is_active'],
     regions: ['id', 'name', 'created_at', 'updated_at'],
     zones: ['id', 'region_id', 'name', 'created_at', 'updated_at'],
@@ -132,6 +140,11 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     );
   }
   assert.equal(existingColumns.get('students').has('age'), true);
+  assert.equal(existingColumns.get('students').has('title'), false);
+  assert.equal(existingColumns.get('admins').has('title'), false);
+  assert.equal(existingColumns.get('students').has('batch_section_id'), false);
+  assert.equal(existingColumns.get('admins').has('batch_section_id'), false);
+  assert.equal(existingColumns.has('batch_sections'), false);
 
   const requiredIndexes = [
     'departments_name_ci_uq',
@@ -141,6 +154,10 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     'woredas_zone_name_ci_uq',
     'woredas_zone_id_idx',
     'admins_username_ci_uq',
+    'admins_email_ci_uq',
+    'admins_phone_number_uq',
+    'admins_department_id_idx',
+    'admins_year_level_idx',
     'students_phone_number_uq',
     'students_email_ci_uq',
     'students_first_name_ci_idx',
@@ -169,7 +186,12 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
 
   const requiredConstraints = [
     'students_phone_format_ck',
-    'students_year_level_department_ck',
+    'admins_gender_ck',
+    'admins_phone_format_ck',
+    'admins_year_level_ck',
+    'admins_zone_region_fk',
+    'admins_woreda_zone_fk',
+    'students_year_level_ck',
     'zones_region_id_fkey',
     'woredas_zone_id_fkey',
     'students_department_id_fkey',
@@ -200,8 +222,9 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
   assert.ok(publicDepartments.body.items.every((department) => department.isActive));
 
   const prefix = randomBytes(5).toString('hex');
-  const firstName = `Test${prefix}`;
-  const phoneNumber = `+1555${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`;
+  const nameSuffix = prefix.replace(/[0-9]/g, 'X');
+  const firstName = `Test${nameSuffix}`;
+  const phoneNumber = `09${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`;
   const password = 'Student-Test!2026';
   const newStudentPassword = 'Student-Updated!2026';
   const changedAdminPassword = 'Admin-Changed!2026';
@@ -216,6 +239,8 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
   let zoneId;
   let woredaId;
   let studentId;
+  let managedAdminId;
+  let managedStudentId;
   let duplicateNameStudentId;
   const yearLevelStudentIds = [];
   const publicYearLevelStudentIds = [];
@@ -230,23 +255,26 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
 
   try {
     await request(app)
-      .post('/api/auth/admin/login')
-      .send({ username: process.env.TEST_ADMIN_USERNAME, password: 'wrong-password' })
-      .expect(401);
-
-    await admin
-      .post('/api/auth/admin/login')
-      .send({ username: process.env.TEST_ADMIN_USERNAME, password: process.env.TEST_ADMIN_PASSWORD })
-      .expect(200);
-    await request(app)
       .post('/api/auth/login')
       .send({ identifier: process.env.TEST_ADMIN_USERNAME, password: 'wrong-password' })
       .expect(401);
+
+    await admin
+      .post('/api/auth/login')
+      .send({ identifier: process.env.TEST_ADMIN_USERNAME, password: process.env.TEST_ADMIN_PASSWORD })
+      .expect(200);
+    assert.equal((await admin.get('/api/auth/me').expect(200)).body.user.canManageRoles, true);
+    const invalidAdminLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ identifier: process.env.TEST_ADMIN_USERNAME, password: 'wrong-password' })
+      .expect(401);
+    assert.equal(invalidAdminLogin.body.message, 'Invalid username/first name or password');
     const unifiedAdminLogin = await unifiedAdmin
       .post('/api/auth/login')
       .send({ identifier: process.env.TEST_ADMIN_USERNAME, password: process.env.TEST_ADMIN_PASSWORD })
       .expect(200);
     assert.equal(unifiedAdminLogin.body.user.role, 'admin');
+    assert.equal(unifiedAdminLogin.body.redirectTo, '/admin/dashboard');
     assert.equal((await unifiedAdmin.get('/api/auth/me').expect(200)).body.user.role, 'admin');
     await unifiedAdmin.get('/api/student/dashboard').expect(403);
     await unifiedAdmin.post('/api/auth/logout').expect(204);
@@ -285,6 +313,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
 
     await request(app).get('/api/admin/students').expect(401);
     await request(app).get('/api/student/information').expect(401);
+    await request(app).get('/api/students/me').expect(401);
     await request(app).get('/api/admin/users').expect(401);
     await request(app).get('/api/admin/users/summary').expect(401);
     await request(app).get('/api/admin/settings/profile').expect(401);
@@ -299,6 +328,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     }).expect(401);
     await request(app).get('/api/admin/departments').expect(401);
     await admin.get('/api/student/information').expect(403);
+    await admin.get('/api/students/me').expect(403);
     await request(app)
       .post('/api/contact/messages')
       .send({ fullName: 'Test Sender', email: 'invalid', message: 'Hello' })
@@ -357,7 +387,8 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     }).expect(200);
     assert.equal(changedAdminUsername.body.profile.username, newAdminUsername);
     assert.equal(changedAdminUsername.body.profile.lastName, originalAdminProfile.lastName);
-    await staleUsernameSession.get('/api/auth/admin/me').expect(401);
+    await staleUsernameSession.get('/api/auth/me').expect(200);
+    assert.equal((await staleUsernameSession.get('/api/auth/me').expect(200)).body.user, null);
     const newUsernameSession = request.agent(app);
     await newUsernameSession.post('/api/auth/login').send({
       identifier: newAdminUsername,
@@ -463,23 +494,27 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
 
     const registration = {
       firstName,
+      middleName: `Middle${nameSuffix}`,
       lastName: 'Test Student',
       phoneNumber,
+      email: null,
       departmentId,
-      gender: 'M',
       yearLevel: '1st Year',
+      gender: 'M',
       regionId,
       zoneId,
       woredaId,
       password,
     };
     const publicRegistration = {
-      firstName: `Public${prefix}`,
+      firstName: `Public${nameSuffix}`,
+      middleName: `Middle${nameSuffix}`,
       lastName: registration.lastName,
-      phoneNumber: `+1444${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`,
+      email: `public-${prefix}@example.test`,
+      phoneNumber: `09${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`,
       departmentId,
-      gender: 'F',
       yearLevel: '1st Year',
+      gender: 'F',
       regionName: `  integration region ${prefix}  `,
       zoneName: `  integration zone ${prefix}  `,
       woredaName: `  integration woreda ${prefix}  `,
@@ -489,8 +524,9 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .post('/api/auth/register')
       .send({
         ...publicRegistration,
-        firstName: `NewLocation${prefix}`,
-        phoneNumber: `+1333${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`,
+        firstName: `NewLocation${nameSuffix}`,
+        email: null,
+        phoneNumber: `07${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`,
         regionName: `New Region ${prefix}`,
         zoneName: `New Zone ${prefix}`,
         woredaName: `New Woreda ${prefix}`,
@@ -518,14 +554,24 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .expect(201);
     publicStudentId = publicCreated.body.student.id;
     assert.ok(publicCreated.body.student.username);
+    assert.equal(Object.hasOwn(publicCreated.body.student, 'title'), false);
+    assert.equal(publicCreated.body.student.middleName, publicRegistration.middleName);
+    assert.equal(publicCreated.body.student.email, publicRegistration.email);
     assert.equal(Object.hasOwn(publicCreated.body.student, 'age'), false);
     assert.equal(publicCreated.body.student.gender, 'F');
-    assert.equal(publicCreated.body.student.yearLevel, publicRegistration.yearLevel);
+    assert.equal(publicCreated.body.student.yearLevel, '1st Year');
     const storedPublicDemographics = await database.query(
-      'SELECT gender FROM students WHERE id = $1',
+      'SELECT first_name, middle_name, last_name, email, gender, year_level, password_hash FROM students WHERE id = $1',
       [publicStudentId],
     );
+    assert.equal(storedPublicDemographics.rows[0].first_name, publicRegistration.firstName);
+    assert.equal(storedPublicDemographics.rows[0].middle_name, publicRegistration.middleName);
+    assert.equal(storedPublicDemographics.rows[0].last_name, publicRegistration.lastName);
+    assert.equal(storedPublicDemographics.rows[0].email, publicRegistration.email);
     assert.equal(storedPublicDemographics.rows[0].gender, 'F');
+    assert.equal(storedPublicDemographics.rows[0].year_level, '1st Year');
+    assert.notEqual(storedPublicDemographics.rows[0].password_hash, password);
+    assert.equal(await bcrypt.compare(password, storedPublicDemographics.rows[0].password_hash), true);
     assert.equal(publicCreated.body.student.regionName, `Integration Region ${prefix}`);
     assert.equal(publicCreated.body.student.zoneName, `Integration Zone ${prefix}`);
     assert.equal(publicCreated.body.student.woredaName, `Integration Woreda ${prefix}`);
@@ -544,10 +590,51 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(publicCreated.headers['set-cookie'], undefined);
     assert.equal(JSON.stringify(publicCreated.body).includes('password_hash'), false);
     assert.equal(JSON.stringify(publicCreated.body).includes(password), false);
+    const duplicateRegistration = await request(app)
+      .post('/api/auth/register')
+      .send(publicRegistration)
+      .expect(409);
+    assert.equal(duplicateRegistration.body.message, 'Student already registered.');
+    assert.equal(duplicateRegistration.body.details.existingStudentId, publicStudentId);
+    assert.equal(duplicateRegistration.body.details.duplicateField, 'phoneNumber');
+
+    const duplicateByNormalizedEmail = await request(app)
+      .post('/api/auth/register')
+      .send({
+        ...publicRegistration,
+        email: `  ${publicRegistration.email.toUpperCase()}  `,
+        phoneNumber: `07${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`,
+      })
+      .expect(409);
+    assert.equal(duplicateByNormalizedEmail.body.details.existingStudentId, publicStudentId);
+    assert.equal(duplicateByNormalizedEmail.body.details.duplicateField, 'email');
+
+    const duplicateByTrimmedPhone = await request(app)
+      .post('/api/auth/register')
+      .send({
+        ...publicRegistration,
+        email: null,
+        phoneNumber: `  ${publicRegistration.phoneNumber}  `,
+      })
+      .expect(409);
+    assert.equal(duplicateByTrimmedPhone.body.details.existingStudentId, publicStudentId);
+    assert.equal(duplicateByTrimmedPhone.body.details.duplicateField, 'phoneNumber');
+
+    for (const [path, body] of [
+      ['/api/admin/students', publicRegistration],
+      ['/api/admin/users', { ...publicRegistration, role: 'student' }],
+    ]) {
+      const duplicateAdminCreation = await admin.post(path).send(body).expect(409);
+      assert.equal(duplicateAdminCreation.body.details.existingStudentId, publicStudentId);
+    }
 
     await request(app)
       .post('/api/auth/register')
       .send({ ...publicRegistration, age: 21 })
+      .expect(400);
+    await request(app)
+      .post('/api/auth/register')
+      .send({ ...publicRegistration, dateOfBirth: '2000-01-01' })
       .expect(400);
     await request(app)
       .post('/api/auth/register')
@@ -563,27 +650,20 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .send({ ...publicRegistration, departmentId: null })
       .expect(400);
 
-    for (const [index, yearLevel] of [
-      'Remedial',
-      '12th Grade',
-      '1st Year',
-      '2nd Year',
-      '3rd Year',
-      '4th Year',
-      '5th Year',
-    ].entries()) {
+    for (const [index, yearLevel] of testYearLevels.entries()) {
       const publicYearLevelStudent = await request(app).post('/api/auth/register').send({
         ...publicRegistration,
-        firstName: `PublicLevel${index}${prefix}`,
-        phoneNumber: `+1666${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`,
+        firstName: `PublicLevel${String.fromCharCode(65 + index)}${nameSuffix}`,
+        email: null,
+        phoneNumber: `09${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`,
         yearLevel,
-        departmentId: ['Remedial', '12th Grade'].includes(yearLevel) ? null : departmentId,
+        departmentId,
       }).expect(201);
       publicYearLevelStudentIds.push(publicYearLevelStudent.body.student.id);
       assert.equal(Object.hasOwn(publicYearLevelStudent.body.student, 'age'), false);
       assert.equal(publicYearLevelStudent.body.student.gender, 'F');
       assert.equal(publicYearLevelStudent.body.student.yearLevel, yearLevel);
-      assert.equal(publicYearLevelStudent.body.student.departmentId, ['Remedial', '12th Grade'].includes(yearLevel) ? null : departmentId);
+      assert.equal(publicYearLevelStudent.body.student.departmentId, departmentId);
       assert.equal(JSON.stringify(publicYearLevelStudent.body).includes('password_hash'), false);
       assert.equal(JSON.stringify(publicYearLevelStudent.body).includes(password), false);
       const yearLevelList = await admin.get('/api/admin/students')
@@ -596,15 +676,15 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       assert.equal(adminStudentView.body.student.yearLevel, yearLevel);
       const studentView = request.agent(app);
       await studentView.post('/api/auth/login').send({
-        identifier: publicYearLevelStudent.body.student.username,
+        identifier: publicYearLevelStudent.body.student.firstName,
         password,
       }).expect(200);
-      const myInformation = await studentView.get('/api/student/profile').expect(200);
-      assert.equal(myInformation.body.profile.id, publicYearLevelStudent.body.student.id);
-      assert.equal(Object.hasOwn(myInformation.body.profile, 'age'), false);
-      assert.equal(myInformation.body.profile.gender, 'F');
-      assert.equal(myInformation.body.profile.yearLevel, yearLevel);
-      const readOnlyInformation = await studentView.get('/api/student/information')
+      const ownStudentRecord = await studentView.get('/api/students/me').expect(200);
+      assert.equal(ownStudentRecord.body.student.id, publicYearLevelStudent.body.student.id);
+      assert.equal(ownStudentRecord.body.student.middleName, publicYearLevelStudent.body.student.middleName);
+      assert.equal(Object.hasOwn(ownStudentRecord.body.student, 'password_hash'), false);
+      await studentView.get('/api/student/profile').expect(403);
+      const readOnlyInformation = await studentView.get('/api/students/me')
         .query({ studentId })
         .expect(200);
       assert.equal(readOnlyInformation.body.student.id, publicYearLevelStudent.body.student.id);
@@ -612,8 +692,132 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       assert.equal(readOnlyInformation.body.student.gender, 'F');
       assert.equal(readOnlyInformation.body.student.yearLevel, yearLevel);
       assert.equal(JSON.stringify(readOnlyInformation.body).includes('password_hash'), false);
-      await studentView.get(`/api/student/information/${studentId}`).expect(404);
+      await studentView.get(`/api/student/information/${studentId}`).expect(403);
+
+      const currentStudent = ownStudentRecord.body.student;
+      const renamedFirstName = `${currentStudent.firstName}Updated`;
+      const updatedEmail = `${currentStudent.id}@example.test`;
+      const profileUpdate = {
+        firstName: renamedFirstName,
+        middleName: currentStudent.middleName,
+        lastName: currentStudent.lastName,
+        email: updatedEmail,
+        mobileNumber: currentStudent.mobileNumber,
+        gender: currentStudent.gender,
+        departmentId: currentStudent.departmentId,
+        yearLevel,
+        region: currentStudent.regionName,
+        zone: currentStudent.zoneName,
+        woreda: currentStudent.woredaName,
+      };
+      if (index === 0) {
+        const selfServiceName = `${currentStudent.firstName}Self`;
+        const changedName = await studentView.patch('/api/students/me/name')
+          .send({
+            firstName: selfServiceName,
+            middleName: currentStudent.middleName,
+            lastName: currentStudent.lastName,
+          })
+          .expect(200);
+        assert.equal(changedName.body.student.firstName, selfServiceName);
+        assert.equal(Object.hasOwn(changedName.body.student, 'password_hash'), false);
+        const adminNameView = await admin.get(`/api/admin/students/${currentStudent.id}`).expect(200);
+        assert.equal(adminNameView.body.student.firstName, selfServiceName);
+        await studentView.patch('/api/students/me/name')
+          .send({
+            firstName: selfServiceName,
+            middleName: currentStudent.middleName,
+            lastName: currentStudent.lastName,
+            id: 'another-student',
+          })
+          .expect(400);
+      }
+      const updatedProfile = await studentView.patch('/api/students/me')
+        .send(profileUpdate)
+        .expect(200);
+      assert.equal(updatedProfile.body.student.firstName, renamedFirstName);
+      assert.equal(updatedProfile.body.student.email, updatedEmail);
+      assert.equal(updatedProfile.body.student.yearLevel, yearLevel);
+      assert.equal(Object.hasOwn(updatedProfile.body.student, 'password_hash'), false);
+      await studentView.put('/api/students/me')
+        .send(profileUpdate)
+        .expect(200);
+      await studentView.patch(`/api/students/${studentId}`)
+        .send(profileUpdate)
+        .expect(403);
+      await studentView.patch('/api/students/me')
+        .send({ ...profileUpdate, id: studentId, role: 'admin' })
+        .expect(400);
+      const updatedAdminView = await admin.get(`/api/admin/students/${currentStudent.id}`).expect(200);
+      assert.equal(updatedAdminView.body.student.firstName, renamedFirstName);
+      assert.equal(updatedAdminView.body.student.email, updatedEmail);
+
+      if (index === 0) {
+        const otherStudentSession = request.agent(app);
+        await otherStudentSession.post('/api/auth/login')
+          .send({ identifier: renamedFirstName, password })
+          .expect(200);
+        const wrongCurrentPassword = await studentView.patch('/api/students/me/password')
+          .send({
+            currentPassword: 'incorrect-current-password',
+            newPassword: 'Changed Student Password 2026',
+            confirmPassword: 'Changed Student Password 2026',
+          })
+          .expect(400);
+        assert.equal(wrongCurrentPassword.body.message, 'Current password is incorrect.');
+        assert.equal((await studentView.get('/api/students/me').expect(200)).body.student.id, currentStudent.id);
+
+        const mismatchedPassword = await studentView.patch('/api/students/me/password')
+          .send({
+            currentPassword: password,
+            newPassword: 'Changed Student Password 2026',
+            confirmPassword: 'Different Student Password 2026',
+          })
+          .expect(400);
+        assert.equal(mismatchedPassword.body.details.fieldErrors.confirmPassword[0], 'New password and confirmation do not match.');
+
+        const changedStudentPassword = 'Changed Student Password 2026';
+        const passwordChange = await studentView.patch('/api/students/me/password')
+          .send({
+            currentPassword: password,
+            newPassword: changedStudentPassword,
+            confirmPassword: changedStudentPassword,
+          })
+          .expect(200);
+        assert.equal(passwordChange.body.message, 'Password changed.');
+        assert.equal(JSON.stringify(passwordChange.body).includes(changedStudentPassword), false);
+        assert.equal(JSON.stringify(passwordChange.body).includes('password_hash'), false);
+        await studentView.get('/api/students/me').expect(200);
+        await otherStudentSession.get('/api/students/me').expect(401);
+        await request(app).post('/api/auth/login')
+          .send({ identifier: renamedFirstName, password })
+          .expect(401);
+        const changedPasswordLogin = request.agent(app);
+        await changedPasswordLogin.post('/api/auth/login')
+          .send({ identifier: renamedFirstName, password: changedStudentPassword })
+          .expect(200);
+        await changedPasswordLogin.post('/api/auth/logout').expect(204);
+
+        await studentView.patch('/api/students/me/password')
+          .send({
+            currentPassword: changedStudentPassword,
+            newPassword: password,
+            confirmPassword: password,
+          })
+          .expect(200);
+        await request(app).post('/api/auth/login')
+          .send({ identifier: renamedFirstName, password: changedStudentPassword })
+          .expect(401);
+      }
+
       await studentView.post('/api/auth/logout').expect(204);
+
+      const renamedLogin = request.agent(app);
+      await renamedLogin.post('/api/auth/login')
+        .send({ identifier: renamedFirstName, password })
+        .expect(200);
+      assert.equal((await renamedLogin.get('/api/students/me').expect(200)).body.student.firstName, renamedFirstName);
+      await renamedLogin.post('/api/auth/logout').expect(204);
     }
 
     try {
@@ -621,7 +825,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
         isOpen: false,
         closedMessage: 'Registration pause test.',
       }).expect(200);
-      const closedLogin = await request(app).post('/api/auth/student/login').send({
+      const closedLogin = await request(app).post('/api/auth/login').send({
         identifier: publicRegistration.firstName,
         password,
       }).expect(503);
@@ -630,7 +834,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
         .send({
           ...publicRegistration,
           firstName: `Closed${prefix}`,
-          phoneNumber: `+1888${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`,
+          phoneNumber: `09${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`,
         })
         .expect(503);
       assert.equal(closedRegistration.body.details.closedMessage, 'Registration pause test.');
@@ -670,6 +874,107 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(userDetails.body.user.gender, 'F');
     assert.equal(Object.hasOwn(userDetails.body.user, 'age'), false);
     assert.equal(JSON.stringify(userDetails.body).includes('password_hash'), false);
+    const studentInformation = await admin.get(`/api/admin/students/${publicStudentId}`).expect(200);
+    const detailedStudent = studentInformation.body.student;
+    for (const field of ['firstName', 'middleName', 'lastName', 'gender', 'email', 'phoneNumber', 'departmentName', 'yearLevel', 'regionName', 'zoneName', 'woredaName']) {
+      assert.equal(detailedStudent[field], publicCreated.body.student[field], `missing or incorrect ${field} in student details`);
+    }
+    assert.equal(Object.hasOwn(detailedStudent, 'title'), false);
+    assert.equal(detailedStudent.role, 'student');
+    assert.equal(detailedStudent.username, publicCreated.body.student.username);
+    assert.equal(detailedStudent.isActive, publicCreated.body.student.isActive);
+    assert.equal(detailedStudent.registrationStatus, publicCreated.body.student.registrationStatus);
+    assert.ok(detailedStudent.id);
+    assert.ok(detailedStudent.registrationDate);
+    assert.equal(Object.hasOwn(detailedStudent, 'birthDate'), false);
+    assert.equal(JSON.stringify(studentInformation.body).includes('password_hash'), false);
+    assert.equal(JSON.stringify(studentInformation.body).includes(password), false);
+    const listedStudentRecords = await admin.get('/api/admin/students').query({
+      search: publicRegistration.email,
+      pageSize: 200,
+    }).expect(200);
+    const listedStudent = listedStudentRecords.body.items.find((item) => item.id === publicStudentId);
+    assert.ok(listedStudent);
+    for (const field of ['firstName', 'middleName', 'lastName', 'gender', 'email', 'phoneNumber', 'departmentName', 'yearLevel', 'regionName', 'zoneName', 'woredaName']) {
+      assert.equal(listedStudent[field], publicCreated.body.student[field], `missing or incorrect ${field} in student list`);
+    }
+    assert.ok(listedStudent.registrationDate);
+    assert.equal(JSON.stringify(listedStudentRecords.body).includes('password_hash'), false);
+    assert.equal(JSON.stringify(listedStudentRecords.body).includes(password), false);
+
+    const managedRegistration = {
+      firstName: `Managed${nameSuffix}`,
+      middleName: `Middle${nameSuffix}`,
+      lastName: 'Account',
+      email: `managed-admin-${prefix}@example.test`,
+      phoneNumber: `09${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`,
+      gender: 'M',
+      departmentId,
+      yearLevel: '1st Year',
+      regionName: `Managed Region ${prefix}`,
+      zoneName: `Managed Zone ${prefix}`,
+      woredaName: `Managed Woreda ${prefix}`,
+      password: 'Managed-Admin!2026',
+    };
+    const { password: managedAdminPassword, ...managedProfile } = managedRegistration;
+    const createdAdminAccount = await admin.post('/api/admin/users')
+      .send({ ...managedRegistration, role: 'admin' })
+      .expect(201);
+    managedAdminId = createdAdminAccount.body.user.id;
+    assert.equal(createdAdminAccount.body.user.role, 'admin');
+    assert.equal(createdAdminAccount.body.user.canManageRoles, undefined);
+    const persistedManagedAdmin = await database.query(
+      'SELECT password_hash, first_name, middle_name, last_name, gender, department_id, year_level FROM admins WHERE id = $1',
+      [managedAdminId],
+    );
+    assert.equal(persistedManagedAdmin.rowCount, 1);
+    assert.equal(await bcrypt.compare(managedAdminPassword, persistedManagedAdmin.rows[0].password_hash), true);
+    assert.equal(persistedManagedAdmin.rows[0].department_id, departmentId);
+    assert.equal(persistedManagedAdmin.rows[0].year_level, managedRegistration.yearLevel);
+    const managedAdminDetails = await admin.get(`/api/admin/users/admin/${managedAdminId}`).expect(200);
+    assert.equal(managedAdminDetails.body.user.middleName, managedRegistration.middleName);
+    assert.equal(managedAdminDetails.body.user.yearLevel, managedRegistration.yearLevel);
+    const updatedManagedAdmin = await admin.put(`/api/admin/users/admin/${managedAdminId}`)
+      .send({ ...managedProfile, lastName: `Updated${nameSuffix}` })
+      .expect(200);
+    assert.equal(updatedManagedAdmin.body.user.lastName, `Updated${nameSuffix}`);
+
+    const createdManagedStudent = await admin.post('/api/admin/users')
+      .send({
+        ...managedRegistration,
+        firstName: `ManagedStudent${nameSuffix}`,
+        email: `managed-student-${prefix}@example.test`,
+        phoneNumber: `07${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`,
+        password: 'Managed-Student!2026',
+      })
+      .expect(201);
+    managedStudentId = createdManagedStudent.body.user.id;
+    assert.equal(createdManagedStudent.body.user.role, 'student');
+    const persistedManagedStudent = await database.query(
+      'SELECT password_hash FROM students WHERE id = $1',
+      [managedStudentId],
+    );
+    assert.equal(await bcrypt.compare('Managed-Student!2026', persistedManagedStudent.rows[0].password_hash), true);
+
+    const addedAdmin = request.agent(app);
+    const addedAdminLogin = await addedAdmin.post('/api/auth/login')
+      .send({ identifier: createdAdminAccount.body.user.username, password: managedRegistration.password })
+      .expect(200);
+    assert.equal(addedAdminLogin.body.user.role, 'admin');
+    assert.equal(addedAdminLogin.body.user.canManageRoles, false);
+    await addedAdmin.get('/api/admin/users/summary').expect(200);
+    await addedAdmin.post('/api/admin/users')
+      .send({
+        ...managedRegistration,
+        firstName: `Denied${nameSuffix}`,
+        email: `denied-admin-${prefix}@example.test`,
+        phoneNumber: `09${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`,
+        role: 'admin',
+      })
+      .expect(403);
+    await admin.delete(`/api/admin/users/admin/${managedAdminId}`).expect(204);
+    managedAdminId = null;
+    await addedAdmin.get('/api/admin/users/summary').expect(401);
 
     await request(app)
       .post('/api/auth/register')
@@ -680,7 +985,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .post('/api/auth/login')
       .send({ identifier: publicRegistration.firstName, password: 'wrong-password' })
       .expect(401);
-    const unifiedStudentLogin = await publicStudent
+    const firstNameStudentLogin = await publicStudent
       .post('/api/auth/login')
       .send({ identifier: publicRegistration.firstName, password })
       .expect(200);
@@ -691,18 +996,27 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       name: `Unauthorized Department ${prefix}`,
     }).expect(403);
     await publicStudent.delete(`/api/admin/departments/${departmentId}`).expect(403);
-    assert.equal(unifiedStudentLogin.body.user.role, 'student');
-    assert.equal(unifiedStudentLogin.body.user.username, publicCreated.body.student.username);
+    assert.equal(firstNameStudentLogin.body.user.role, 'student');
+    assert.equal(firstNameStudentLogin.body.redirectTo, '/student/dashboard');
+    assert.equal(firstNameStudentLogin.body.user.username, publicCreated.body.student.username);
     assert.equal((await publicStudent.get('/api/auth/me').expect(200)).body.user.role, 'student');
-    const publicOwnInformation = await publicStudent.get('/api/student/profile').expect(200);
-    assert.equal(publicOwnInformation.body.profile.id, publicStudentId);
-    assert.equal(
-      (await publicStudent.get('/api/student/profile').query({ studentId })).body.profile.id,
-      publicStudentId,
-    );
-    await publicStudent.get(`/api/student/profile/${studentId}`).expect(404);
+    await publicStudent.get('/api/student/profile').expect(403);
+    const ownDetails = await publicStudent.get('/api/students/me').expect(200);
+    assert.equal(ownDetails.body.student.id, publicStudentId);
+    assert.equal(ownDetails.body.student.middleName, publicRegistration.middleName);
+    assert.equal(ownDetails.body.student.email, publicRegistration.email);
+    assert.equal(ownDetails.body.student.mobileNumber, publicRegistration.phoneNumber);
+    assert.equal(JSON.stringify(ownDetails.body).includes('password_hash'), false);
+    await publicStudent.get('/api/students').expect(403);
+    await publicStudent.get(`/api/students/${studentId}`).expect(403);
+    await publicStudent.get('/api/students/export').expect(403);
+    await publicStudent.put(`/api/students/${studentId}`).send({}).expect(403);
+    await publicStudent.delete(`/api/students/${studentId}`).expect(403);
+    await publicStudent.put('/api/student/profile').send({}).expect(403);
+    await publicStudent.get(`/api/student/profile/${studentId}`).expect(403);
+    await publicStudent.get('/api/student/locations/regions').expect(403);
     await publicStudent.get('/api/admin/students').expect(403);
-    await publicStudent.get('/api/student/dashboard').expect(200);
+    await publicStudent.get('/api/student/dashboard').expect(403);
     await publicStudent.post('/api/auth/logout').expect(204);
     assert.equal((await publicStudent.get('/api/auth/me').expect(200)).body.user, null);
 
@@ -719,10 +1033,6 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       ...registration,
       gender: 'Female',
     }).expect(400);
-    await admin.post('/api/admin/students').send({
-      ...registration,
-      yearLevel: 'Graduate',
-    }).expect(400);
     const { gender: _gender, ...registrationWithoutGender } = registration;
     await admin.post('/api/admin/students').send(registrationWithoutGender).expect(400);
     const { yearLevel: _yearLevel, ...registrationWithoutYearLevel } = registration;
@@ -737,7 +1047,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(created.body.student.phoneNumber, phoneNumber);
     assert.equal(Object.hasOwn(created.body.student, 'age'), false);
     assert.equal(created.body.student.gender, 'M');
-    assert.equal(created.body.student.yearLevel, registration.yearLevel);
+    assert.equal(created.body.student.yearLevel, '1st Year');
     assert.equal(created.body.student.departmentName, `Renamed Integration Department ${prefix}`);
     const departmentRename = await admin.put(`/api/admin/departments/${departmentId}`).send({
       name: `Final Department Name ${prefix}`,
@@ -748,27 +1058,25 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(linkedStudent.body.student.departmentId, departmentId);
     assert.equal(Object.hasOwn(linkedStudent.body.student, 'age'), false);
     assert.equal(linkedStudent.body.student.gender, 'M');
-    assert.equal(linkedStudent.body.student.yearLevel, registration.yearLevel);
+    assert.equal(linkedStudent.body.student.yearLevel, '1st Year');
     assert.equal(linkedStudent.body.student.departmentName, `Final Department Name ${prefix}`);
     assert.ok((await request(app).get('/api/departments').expect(200)).body.items
       .some((department) => department.name === `Final Department Name ${prefix}`));
     assert.equal(JSON.stringify(created.body).includes('password_hash'), false);
     assert.equal(JSON.stringify(created.body).includes(password), false);
 
-    const yearLevels = ['Remedial', '12th Grade', '1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'];
-    for (const [index, yearLevel] of yearLevels.entries()) {
+    for (const [index, yearLevel] of testYearLevels.entries()) {
       const yearLevelStudent = await admin.post('/api/admin/students').send({
         ...registration,
         firstName: `${firstName}Level${index}`,
-        phoneNumber: `+1777${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`,
+        phoneNumber: `09${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`,
         yearLevel,
-        departmentId: ['Remedial', '12th Grade'].includes(yearLevel) ? null : departmentId,
       }).expect(201);
       yearLevelStudentIds.push(yearLevelStudent.body.student.id);
       assert.equal(Object.hasOwn(yearLevelStudent.body.student, 'age'), false);
       assert.equal(yearLevelStudent.body.student.gender, 'M');
       assert.equal(yearLevelStudent.body.student.yearLevel, yearLevel);
-      assert.equal(yearLevelStudent.body.student.departmentId, ['Remedial', '12th Grade'].includes(yearLevel) ? null : departmentId);
+      assert.equal(yearLevelStudent.body.student.departmentId, departmentId);
       assert.equal(JSON.stringify(yearLevelStudent.body).includes('password_hash'), false);
       assert.equal(JSON.stringify(yearLevelStudent.body).includes(password), false);
 
@@ -779,7 +1087,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       const yearLevelDetails = await admin.get(`/api/admin/students/${yearLevelStudent.body.student.id}`).expect(200);
       assert.equal(Object.hasOwn(yearLevelDetails.body.student, 'age'), false);
       assert.equal(yearLevelDetails.body.student.yearLevel, yearLevel);
-      assert.equal(yearLevelDetails.body.student.departmentId, ['Remedial', '12th Grade'].includes(yearLevel) ? null : departmentId);
+      assert.equal(yearLevelDetails.body.student.departmentId, departmentId);
       assert.equal(JSON.stringify(yearLevelDetails.body).includes('password_hash'), false);
       assert.equal(JSON.stringify(yearLevelDetails.body).includes(password), false);
     }
@@ -791,58 +1099,54 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
 
     await admin.post('/api/admin/students').send({
       ...registration,
-      phoneNumber: `+1777${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`,
+      phoneNumber: `09${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`,
       regionId: mismatchedRegionId,
     }).expect(400);
 
-    await request(app)
-      .post('/api/auth/student/login')
+    const invalidStudentLogin = await request(app)
+      .post('/api/auth/login')
       .send({ identifier: firstName, password: 'wrong-password' })
       .expect(401);
+    assert.equal(invalidStudentLogin.body.message, 'Invalid username/first name or password');
 
     await student
-      .post('/api/auth/student/login')
+      .post('/api/auth/login')
       .send({ identifier: firstName, password })
       .expect(200);
-    const studentAccount = await student.get('/api/auth/student/me').expect(200);
-    const originalUsername = studentAccount.body.student.username;
-    const updatedUsername = `User${prefix}`;
-    const updatedAccount = await student.put('/api/auth/student/account')
-      .send({ username: ` ${updatedUsername} ` })
-      .expect(200);
-    assert.equal(updatedAccount.body.student.username, updatedUsername);
-    assert.equal((await student.get('/api/auth/student/me').expect(200)).body.student.username, updatedUsername);
+    const studentAccount = await student.get('/api/students/me').expect(200);
+    assert.equal(studentAccount.body.student.id, studentId);
+    assert.equal(JSON.stringify(studentAccount.body).includes('password_hash'), false);
+    await student.put('/api/auth/student/account').send({ username: `User${prefix}` }).expect(403);
+    await student.put('/api/auth/student/password')
+      .send({ currentPassword: password, newPassword: 'Changed-Student!2026' })
+      .expect(403);
     const usernameLogin = request.agent(app);
-    await usernameLogin.post('/api/auth/student/login')
-      .send({ identifier: updatedUsername, password })
-      .expect(200);
-    const usernameProfile = await usernameLogin.get('/api/student/profile').expect(200);
-    assert.equal(usernameProfile.body.profile.username, updatedUsername);
-    await usernameLogin.post('/api/auth/student/logout').expect(204);
-    const unifiedUsernameLogin = request.agent(app);
-    const unifiedUsername = await unifiedUsernameLogin.post('/api/auth/login')
-      .send({ identifier: updatedUsername, password })
-      .expect(200);
-    assert.equal(unifiedUsername.body.user.username, updatedUsername);
-    await unifiedUsernameLogin.post('/api/auth/logout').expect(204);
-    const secondPhone = `+1666${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`;
+    await usernameLogin.post('/api/auth/login')
+      .send({ identifier: studentAccount.body.student.username, password })
+      .expect(401);
+    const secondPhone = `07${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`;
+    const secondStudentPassword = 'Second-Student!2026';
     const secondStudent = await admin.post('/api/admin/students').send({
       ...registration,
+      password: secondStudentPassword,
       phoneNumber: secondPhone,
     }).expect(201);
     duplicateNameStudentId = secondStudent.body.student.id;
     const duplicateStudent = request.agent(app);
-    await duplicateStudent.post('/api/auth/student/login')
-      .send({ identifier: secondStudent.body.student.username, password })
+    await duplicateStudent.post('/api/auth/login')
+      .send({ identifier: `  ${firstName.toUpperCase()}  `, password: secondStudentPassword })
       .expect(200);
+    assert.equal((await duplicateStudent.get('/api/students/me').expect(200)).body.student.id, duplicateNameStudentId);
     await duplicateStudent.put('/api/auth/student/account')
-      .send({ username: originalUsername.toUpperCase() })
-      .expect(409);
-    await duplicateStudent.post('/api/auth/student/logout').expect(204);
-    await request(app)
-      .post('/api/auth/student/login')
+      .send({ username: studentAccount.body.student.username.toUpperCase() })
+      .expect(403);
+    await duplicateStudent.post('/api/auth/logout').expect(204);
+    const firstMatchingName = request.agent(app);
+    await firstMatchingName.post('/api/auth/login')
       .send({ identifier: firstName, password })
-      .expect(409);
+      .expect(200);
+    assert.equal((await firstMatchingName.get('/api/students/me').expect(200)).body.student.id, studentId);
+    await firstMatchingName.post('/api/auth/logout').expect(204);
 
     const filtered = await admin
       .get('/api/admin/students')
@@ -859,6 +1163,10 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(filtered.body.total, 2);
     assert.equal(filtered.body.items.length, 2);
     assert.ok(filtered.body.items[0].registrationDate);
+    assert.ok(filtered.body.items[0].studentId);
+    assert.equal(filtered.body.items[0].role, 'student');
+    assert.ok(filtered.body.items[0].createdAt);
+    assert.ok(filtered.body.items[0].updatedAt);
     assert.equal(filtered.body.items[0].departmentId, departmentId);
     assert.equal(filtered.body.items[0].region.name, `Integration Region ${prefix}`);
     assert.equal(filtered.body.items[0].zone.name, `Integration Zone ${prefix}`);
@@ -890,19 +1198,42 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
 
     const detail = await admin.get(`/api/admin/students/${studentId}`).expect(200);
     assert.equal(detail.body.student.id, studentId);
+    assert.equal(detail.body.student.studentId, studentId);
+    assert.equal(detail.body.student.role, 'student');
+    assert.equal(Object.hasOwn(detail.body.student, 'title'), false);
+    assert.equal(detail.body.student.firstName, firstName);
+    assert.equal(detail.body.student.middleName, registration.middleName);
+    assert.equal(detail.body.student.lastName, registration.lastName);
+    assert.equal(detail.body.student.email, null);
+    assert.equal(detail.body.student.phoneNumber, phoneNumber);
+    assert.equal(detail.body.student.gender, registration.gender);
     assert.equal(detail.body.student.departmentId, departmentId);
+    assert.equal(detail.body.student.departmentName, `Final Department Name ${prefix}`);
+    assert.equal(detail.body.student.yearLevel, registration.yearLevel);
     assert.equal(detail.body.student.region.name, `Integration Region ${prefix}`);
     assert.equal(detail.body.student.zone.name, `Integration Zone ${prefix}`);
     assert.equal(detail.body.student.woreda.name, `Integration Woreda ${prefix}`);
     assert.ok(detail.body.student.registrationDate);
+    assert.ok(detail.body.student.createdAt);
+    assert.ok(detail.body.student.updatedAt);
+    assert.equal(Object.hasOwn(detail.body.student, 'birthDate'), false);
     assert.equal(detail.body.student.registrationStatus, 'Registered');
     assert.equal(JSON.stringify(detail.body).includes('password_hash'), false);
+    assert.equal(JSON.stringify(detail.body).includes(password), false);
+
+    const filteredYearLevel = await admin.get('/api/admin/students')
+      .query({ yearLevel: registration.yearLevel, pageSize: 200 })
+      .expect(200);
+    assert.ok(filteredYearLevel.body.items.some((item) => item.id === studentId));
 
     const updatedStudent = await admin.put(`/api/admin/students/${studentId}`).send({
       firstName,
+      middleName: registration.middleName,
       lastName: registration.lastName,
+      email: registration.email,
       phoneNumber,
       departmentId,
+      yearLevel: '2nd Year',
       regionName: `  Edited Region ${prefix}  `,
       zoneName: `  Edited Zone ${prefix}  `,
       woredaName: `  Edited Woreda ${prefix}  `,
@@ -915,6 +1246,13 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(updatedStudent.body.student.regionName, `Edited Region ${prefix}`);
     assert.equal(updatedStudent.body.student.zoneName, `Edited Zone ${prefix}`);
     assert.equal(updatedStudent.body.student.woredaName, `Edited Woreda ${prefix}`);
+    assert.equal(updatedStudent.body.student.firstName, firstName);
+    assert.equal(updatedStudent.body.student.middleName, registration.middleName);
+    assert.equal(updatedStudent.body.student.lastName, registration.lastName);
+    assert.equal(updatedStudent.body.student.email, registration.email);
+    assert.equal(updatedStudent.body.student.phoneNumber, phoneNumber);
+    assert.equal(updatedStudent.body.student.yearLevel, '2nd Year');
+    assert.equal(updatedStudent.body.student.departmentName, `Final Department Name ${prefix}`);
     const reportSource = await admin.get('/api/admin/students').query({
       page: 1,
       pageSize: 200,
@@ -930,6 +1268,13 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(exportedStudent.woreda.name, `Edited Woreda ${prefix}`);
     assert.equal(Object.hasOwn(exportedStudent, 'age'), false);
     assert.equal(exportedStudent.gender, 'F');
+    assert.equal(exportedStudent.firstName, firstName);
+    assert.equal(exportedStudent.middleName, registration.middleName);
+    assert.equal(exportedStudent.lastName, registration.lastName);
+    assert.equal(exportedStudent.email, registration.email);
+    assert.equal(exportedStudent.phoneNumber, phoneNumber);
+    assert.equal(exportedStudent.yearLevel, '2nd Year');
+    assert.equal(exportedStudent.departmentName, `Final Department Name ${prefix}`);
     const filteredFemaleStudents = await admin.get('/api/admin/students')
       .query({ gender: 'F', search: 'Female' })
       .expect(200);
@@ -961,91 +1306,34 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(analytics.registrationTrends.length, 12);
     assert.ok(analytics.registrationTrends.reduce((sum, item) => sum + item.registrations, 0) >= 2);
 
-    const profile = await student.get('/api/student/profile').expect(200);
-    assert.equal(profile.body.profile.id, studentId);
-    assert.equal(Object.hasOwn(profile.body.profile, 'age'), false);
-    assert.equal(profile.body.profile.gender, 'F');
-    assert.equal(profile.body.profile.yearLevel, registration.yearLevel);
-    assert.equal(profile.body.profile.departmentId, departmentId);
-    const studentDepartments = await student.get('/api/student/departments').expect(200);
-    assert.ok(studentDepartments.body.items.some((department) => department.id === departmentId));
-    assert.equal(studentDepartments.body.items.some((department) => department.id === inactiveDepartmentId), false);
+    const profile = await student.get('/api/students/me').expect(200);
+    assert.equal(profile.body.student.id, studentId);
+    assert.equal(Object.hasOwn(profile.body.student, 'age'), false);
+    assert.equal(profile.body.student.gender, 'F');
+    assert.equal(profile.body.student.yearLevel, '1st Year');
+    assert.equal(profile.body.student.departmentId, departmentId);
+    await student.get('/api/student/profile').expect(403);
     await student.get('/api/admin/students').expect(403);
     await student.get('/api/admin/contact-messages').expect(403);
-
-    const updatedFirstName = `${firstName}Edited`;
-    const updatedPhone = `+1777${randomBytes(4).readUInt32BE(0).toString().slice(0, 7).padStart(7, '0')}`;
-    const updatedDepartment = publicDepartments.body.items.find((department) => department.id !== departmentId);
-    assert.ok(updatedDepartment);
-    const profileChanges = {
-      phoneNumber: updatedPhone,
-      gender: 'M',
-      departmentId: updatedDepartment.id,
-      regionName: `New Region ${prefix}`,
-      zoneName: `New Zone ${prefix}`,
-      woredaName: `New Woreda ${prefix}`,
-    };
-    await student.put('/api/student/profile')
-      .send({ ...profileChanges, age: 25 })
-      .expect(400);
-    await student.put('/api/student/profile')
-      .send({ ...profileChanges, gender: 'Female' })
-      .expect(400);
-    await student.put('/api/student/profile')
-      .send({ ...profileChanges, phoneNumber: secondPhone })
-      .expect(409);
-    const rolledBackRegion = await database.query(
-      'SELECT count(*)::int AS total FROM regions WHERE lower(name) = lower($1)',
-      [profileChanges.regionName],
-    );
-    const rolledBackZone = await database.query(
-      'SELECT count(*)::int AS total FROM zones WHERE lower(name) = lower($1)',
-      [profileChanges.zoneName],
-    );
-    const rolledBackWoreda = await database.query(
-      'SELECT count(*)::int AS total FROM woredas WHERE lower(name) = lower($1)',
-      [profileChanges.woredaName],
-    );
-    assert.equal(rolledBackRegion.rows[0].total, 0);
-    assert.equal(rolledBackZone.rows[0].total, 0);
-    assert.equal(rolledBackWoreda.rows[0].total, 0);
-    await student.put('/api/student/profile')
-      .send({ ...profileChanges, studentId: duplicateNameStudentId })
-      .expect(400);
-    const duplicateStudentProfile = await admin.get(`/api/admin/students/${duplicateNameStudentId}`).expect(200);
-    assert.equal(duplicateStudentProfile.body.student.phoneNumber, secondPhone);
-    const savedProfile = await student.put('/api/student/profile').send(profileChanges).expect(200);
-    assert.deepEqual(
-      Object.fromEntries(Object.keys(profileChanges).map((field) => [field, savedProfile.body.profile[field]])),
-      profileChanges,
-    );
-    const reloadedProfile = await student.get('/api/student/profile').expect(200);
-    assert.deepEqual(
-      Object.fromEntries(Object.keys(profileChanges).map((field) => [field, reloadedProfile.body.profile[field]])),
-      profileChanges,
-    );
 
     await student
       .put('/api/auth/student/password')
       .send({ currentPassword: password, newPassword: newStudentPassword })
-      .expect(200);
-    await student.post('/api/auth/student/logout').expect(204);
-    await student.get('/api/auth/student/me').expect(401);
+      .expect(403);
+    await student.post('/api/auth/logout').expect(204);
+    await student.get('/api/auth/me').expect(200);
+    assert.equal((await student.get('/api/auth/me').expect(200)).body.user, null);
     await student
-      .post('/api/auth/student/login')
-      .send({ identifier: updatedFirstName, password: newStudentPassword })
+      .post('/api/auth/login')
+      .send({ identifier: firstName, password })
       .expect(200);
-    const persistedProfile = await student.get('/api/student/profile').expect(200);
-    assert.equal(persistedProfile.body.profile.phoneNumber, updatedPhone);
-    assert.equal(persistedProfile.body.profile.departmentId, updatedDepartment.id);
-    assert.equal(persistedProfile.body.profile.regionName, `New Region ${prefix}`);
-    assert.equal(persistedProfile.body.profile.zoneName, `New Zone ${prefix}`);
-    assert.equal(persistedProfile.body.profile.woredaName, `New Woreda ${prefix}`);
+    const persistedProfile = await student.get('/api/students/me').expect(200);
+    assert.equal(persistedProfile.body.student.id, studentId);
     await database.query(
       `UPDATE app_sessions SET expires_at = now() - interval '1 second' WHERE student_id = $1`,
       [studentId],
     );
-    await student.get('/api/student/profile').expect(401);
+    await student.get('/api/students/me').expect(401);
 
     const initialAdmin = await database.query(
       'SELECT id FROM admins ORDER BY created_at, id LIMIT 1',
@@ -1073,10 +1361,11 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .expect(200);
     assert.equal(JSON.stringify(passwordReset.body).includes(resetPassword), false);
     assert.equal(JSON.stringify(passwordReset.body).includes('password_hash'), false);
-    await request(app)
+    const wrongResetLogin = await request(app)
       .post('/api/auth/login')
       .send({ identifier: publicRegistration.firstName, password })
       .expect(401);
+    assert.equal(wrongResetLogin.body.message, 'Invalid username/first name or password');
     const activeStudent = request.agent(app);
     const resetLogin = await activeStudent
       .post('/api/auth/login')
@@ -1087,7 +1376,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     await admin.patch(`/api/admin/users/student/${publicStudentId}/status`)
       .send({ isActive: false })
       .expect(200);
-    await activeStudent.get('/api/student/dashboard').expect(401);
+    await activeStudent.get('/api/students/me').expect(401);
     await request(app)
       .post('/api/auth/login')
       .send({ identifier: publicRegistration.firstName, password: resetPassword })
@@ -1127,16 +1416,17 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     }).expect(200);
     await admin.get('/api/admin/users/summary').expect(200);
 
-    await admin.post('/api/auth/admin/logout').expect(204);
-    await admin.get('/api/auth/admin/me').expect(401);
+    await admin.post('/api/auth/logout').expect(204);
+    assert.equal((await admin.get('/api/auth/me').expect(200)).body.user, null);
     await admin
-      .post('/api/auth/admin/login')
-      .send({ username: process.env.TEST_ADMIN_USERNAME, password: process.env.TEST_ADMIN_PASSWORD })
+      .post('/api/auth/login')
+      .send({ identifier: process.env.TEST_ADMIN_USERNAME, password: process.env.TEST_ADMIN_PASSWORD })
       .expect(200);
   } finally {
     if (contactMessageId) await database.query('DELETE FROM contact_messages WHERE id = $1', [contactMessageId]);
     if (deletableDepartmentId) await database.query('DELETE FROM departments WHERE id = $1', [deletableDepartmentId]);
-    for (const id of [publicStudentId, newLocationStudentId, duplicateNameStudentId, studentId, ...yearLevelStudentIds, ...publicYearLevelStudentIds]) {
+    if (managedAdminId) await database.query('DELETE FROM admins WHERE id = $1', [managedAdminId]);
+    for (const id of [managedStudentId, publicStudentId, newLocationStudentId, duplicateNameStudentId, studentId, ...yearLevelStudentIds, ...publicYearLevelStudentIds]) {
       if (id) await database.query('DELETE FROM students WHERE id = $1', [id]);
     }
     if (newWoredaId) await database.query('DELETE FROM woredas WHERE id = $1', [newWoredaId]);
@@ -1147,7 +1437,9 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     if (mismatchedRegionId) await database.query('DELETE FROM regions WHERE id = $1', [mismatchedRegionId]);
     if (regionId) await database.query('DELETE FROM regions WHERE id = $1', [regionId]);
     if (inactiveDepartmentId) await database.query('DELETE FROM departments WHERE id = $1', [inactiveDepartmentId]);
-    if (departmentId) await database.query('DELETE FROM departments WHERE id = $1', [departmentId]);
+    if (departmentId) {
+      await database.query('DELETE FROM departments WHERE id = $1', [departmentId]);
+    }
     if (originalAdminProfile) {
       const restoredPasswordHash = await bcrypt.hash(process.env.TEST_ADMIN_PASSWORD, 12);
       await database.query(
@@ -1164,6 +1456,6 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       );
       await database.query('DELETE FROM app_sessions WHERE admin_id = $1', [originalAdminProfile.id]);
     }
-    await admin.post('/api/auth/admin/logout');
+    await admin.post('/api/auth/logout');
   }
 });

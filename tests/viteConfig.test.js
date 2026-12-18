@@ -25,6 +25,18 @@ test('the development API proxy uses VITE_API_BASE_URL', () => {
   }
 });
 
+test('the development API proxy defaults to the API server port', () => {
+  const previous = process.env.VITE_API_BASE_URL;
+  process.env.VITE_API_BASE_URL = '';
+  try {
+    const config = viteConfig({ command: 'serve', mode: 'development' });
+    assert.equal(config.server.proxy['/api'].target, 'http://127.0.0.1:5000');
+  } finally {
+    if (previous === undefined) delete process.env.VITE_API_BASE_URL;
+    else process.env.VITE_API_BASE_URL = previous;
+  }
+});
+
 test('the development API proxy returns JSON 502 and logs the upstream error', () => {
   const config = viteConfig({ command: 'serve', mode: 'development' });
   let onError;

@@ -7,7 +7,7 @@ services:
     rootDir: .
     buildCommand: npm ci --omit=dev
     startCommand: npm start
-    healthCheckPath: /api/health
+    healthCheckPath: /health
     autoDeploy: true
 
     envVars:
@@ -18,7 +18,7 @@ services:
         value: postgres
 
       - key: CORS_ORIGINS
-        value: https://mekdela-amba-gubae.vercel.app
+        sync: false
 
       - key: DATABASE_URL
         sync: false
