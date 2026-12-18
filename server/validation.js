@@ -53,8 +53,8 @@ export { YEAR_LEVELS };
 const yearLevel = z.enum(YEAR_LEVELS);
 const gender = z.enum(['M', 'F']);
 const adminUsername = z.string().trim()
-  .min(4, 'Username must be 4 to 30 characters.')
-  .max(30, 'Username must be 4 to 30 characters.')
+  .min(3, 'Username must be 3 to 30 characters.')
+  .max(30, 'Username must be 3 to 30 characters.')
   .regex(/^[A-Za-z0-9._]+$/, 'Use only letters, numbers, dots, and underscores in the username.');
 
 export const adminInitialCreateSchema = z.object({

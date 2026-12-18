@@ -4,9 +4,9 @@ This project contains the Mekdela Amba Campus Gubae public website (`/`, `/about
 
 ## Run locally
 
-1. Copy `.env.example` to `.env` and set the backend and database values described below.
+1. Copy `.env.example` to `.env` and configure `DATABASE_URL` plus a `SESSION_SECRET` of at least 32 random bytes. The local proxy defaults to `http://127.0.0.1:5000`; if the API uses another port, set `VITE_API_BASE_URL` in `.env.development` to match `PORT`.
 2. Install dependencies with `npm install`.
-3. Start the API with `npm run dev:api` and the frontend with `npm run dev` in separate terminals. The public homepage opens at `/`; use `/login` for both account roles and `/register` for student account creation. Legacy `/admin`, `/admin/login`, `/student`, and `/student/login` URLs redirect to the current routes.
+3. Run `npm run dev:all` to start the API and frontend together. The public homepage opens at `/`; use `/login` for both account roles and `/register` for student account creation. Legacy `/admin`, `/admin/login`, `/student`, and `/student/login` URLs redirect to the current routes. If either service exits, the combined command stops the other service too.
 
 ## Backend and Neon setup
 
@@ -40,6 +40,7 @@ All admin routes must enforce administrator authorization. Use a secure, HTTP-on
 |---|---|---|
 | `GET` | `/api/admin/settings/profile` | Return the signed-in administrator's own profile; no password data is returned. |
 | `PUT` | `/api/admin/settings/profile` | Update the signed-in administrator's first name and, optionally, username. |
+| `PUT` | `/api/admin/settings/username` | Change the signed-in administrator's username after current-password verification; usernames are 3–30 characters, case-insensitively unique, and may contain only letters, numbers, dots, and underscores. |
 | `PUT` | `/api/auth/admin/password` | Verify the current password, bcrypt-hash the new password, and rotate the signed-in session while invalidating other admin sessions. |
 | `GET` | `/api/admin/users/summary` | Return database-derived total users, students, active users, and inactive users. |
 | `GET` | `/api/admin/users` | Return a searchable, filterable, sortable, paginated list of administrator and student accounts. |
@@ -82,7 +83,7 @@ The public application provides exactly one login page (`/login`) and one studen
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/api/auth/login` | Shared role-derived login; creates the existing secure session, returns the role and dashboard redirect target, and returns a generic `401` on credential failure. Malformed input returns `400` with field-level `errors`. |
-| `GET` | `/api/auth/me` | Return the identity associated with the active server-side session, or `{ "user": null }` when signed out. |
+| `GET` | `/api/auth/me` | Return the identity associated with the active server-side session, or `401` JSON when signed out. |
 | `POST` | `/api/auth/logout` | Invalidate the current shared session. |
 | `POST` | `/api/auth/register` | Public student-only registration. Accepts first, middle, and last names, phone number, gender (`M` or `F`), a required `yearLevel` from Remedial, 12th Grade, 1st Year, 2nd Year, 3rd Year, 4th Year, or 5th Year, a department ID, typed region/zone/woreda names, and a password of at least 8 characters and at most 72 UTF-8 bytes. It case-insensitively reuses matching location records or creates missing records within the entered parent hierarchy in the same transaction, checks phone uniqueness, stores a bcrypt hash, rejects extra fields such as `role`, and does not create a login session. |
 | `GET` | `/api/locations/regions` | Return database-backed public registration regions. |
@@ -100,6 +101,7 @@ For cross-origin deployments, configure the API's CORS allowlist and credential 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | Check API availability and a live database query. |
+| `GET` | `/api/system/status` | Return API health (`status: "ok"`) and the current system availability state. |
 | `GET` | `/api/departments` | Return active database departments for public selection. |
 | `POST` | `/api/contact/messages` | Validate and store a public contact message, then attempt email delivery; limited to five submissions per IP per 15 minutes. Returns whether email delivery succeeded; stored messages remain available in the database even if delivery fails. |
 | `POST` | `/api/admin/locations/regions` | Add a region; admin session required. |

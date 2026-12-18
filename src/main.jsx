@@ -2,15 +2,17 @@ import React, { lazy, Suspense, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GraduationCap } from 'lucide-react';
 import App from './App.jsx';
+import RouteErrorBoundary from './components/RouteErrorBoundary.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import { TranslationProvider, useTranslation } from './i18n/TranslationProvider.jsx';
 import { SystemStatusBanner, SystemStatusProvider } from './system/SystemStatusProvider.jsx';
+import { retryImport } from './utils/retryImport.js';
 import './styles.css';
 
-const AdminDashboard = lazy(() => import('./AdminDashboard.jsx'));
-const PublicSite = lazy(() => import('./PublicSite.jsx'));
-const LoginPage = lazy(() => import('./AccountPages.jsx').then((module) => ({ default: module.LoginPage })));
-const RegistrationPage = lazy(() => import('./AccountPages.jsx').then((module) => ({ default: module.RegistrationPage })));
+const AdminDashboard = lazy(() => retryImport(() => import('./AdminDashboard.jsx')));
+const PublicSite = lazy(() => retryImport(() => import('./PublicSite.jsx')));
+const LoginPage = lazy(() => retryImport(() => import('./AccountPages.jsx').then((module) => ({ default: module.LoginPage }))));
+const RegistrationPage = lazy(() => retryImport(() => import('./AccountPages.jsx').then((module) => ({ default: module.RegistrationPage }))));
 const route = window.location.pathname.replace(/\/+$/, '') || '/';
 const legacyContactMessagesRoute = route === '/admin/contact-messages';
 const legacyAdminRegistrationRoute = ['/admin/register', '/admin/student-registration'].includes(route)
@@ -50,9 +52,11 @@ createRoot(document.getElementById('root')).render(
     <TranslationProvider>
       <SystemStatusProvider>
         <SystemStatusBanner />
-        <Suspense fallback={<LoadingScreen />}>
-          <RootView />
-        </Suspense>
+        <RouteErrorBoundary>
+          <Suspense fallback={<LoadingScreen />}>
+            <RootView />
+          </Suspense>
+        </RouteErrorBoundary>
       </SystemStatusProvider>
     </TranslationProvider>
   </React.StrictMode>,

@@ -278,7 +278,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal((await unifiedAdmin.get('/api/auth/me').expect(200)).body.user.role, 'admin');
     await unifiedAdmin.get('/api/student/dashboard').expect(403);
     await unifiedAdmin.post('/api/auth/logout').expect(204);
-    assert.equal((await unifiedAdmin.get('/api/auth/me').expect(200)).body.user, null);
+    await unifiedAdmin.get('/api/auth/me').expect(401);
 
     const contactSubmission = await request(app)
       .post('/api/contact/messages')
@@ -380,23 +380,30 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       username: newAdminUsername,
       currentPassword: 'wrong-password',
     }).expect(401);
-    const changedAdminUsername = await admin.put('/api/admin/settings/profile').send({
-      firstName: `Admin${prefix}`,
+    const invalidAdminUsername = await admin.put('/api/admin/settings/username').send({
+      username: 'ab',
+      currentPassword: process.env.TEST_ADMIN_PASSWORD,
+    }).expect(400);
+    assert.ok(invalidAdminUsername.body.details.fieldErrors.username);
+    await admin.put('/api/admin/settings/username').send({
+      username: newAdminUsername,
+      currentPassword: 'wrong-password',
+    }).expect(401);
+    const changedAdminUsername = await admin.put('/api/admin/settings/username').send({
       username: newAdminUsername,
       currentPassword: process.env.TEST_ADMIN_PASSWORD,
     }).expect(200);
     assert.equal(changedAdminUsername.body.profile.username, newAdminUsername);
     assert.equal(changedAdminUsername.body.profile.lastName, originalAdminProfile.lastName);
-    await staleUsernameSession.get('/api/auth/me').expect(200);
-    assert.equal((await staleUsernameSession.get('/api/auth/me').expect(200)).body.user, null);
+    assert.equal((await admin.get('/api/admin/settings/profile').expect(200)).body.profile.username, newAdminUsername);
+    await staleUsernameSession.get('/api/auth/me').expect(401);
     const newUsernameSession = request.agent(app);
     await newUsernameSession.post('/api/auth/login').send({
       identifier: newAdminUsername,
       password: process.env.TEST_ADMIN_PASSWORD,
     }).expect(200);
     await newUsernameSession.post('/api/auth/logout').expect(204);
-    await admin.put('/api/admin/settings/profile').send({
-      firstName: `Admin${prefix}`,
+    await admin.put('/api/admin/settings/username').send({
       username: originalAdminProfile.username,
       currentPassword: process.env.TEST_ADMIN_PASSWORD,
     }).expect(200);
@@ -575,8 +582,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(publicCreated.body.student.regionName, `Integration Region ${prefix}`);
     assert.equal(publicCreated.body.student.zoneName, `Integration Zone ${prefix}`);
     assert.equal(publicCreated.body.student.woredaName, `Integration Woreda ${prefix}`);
-    const duplicateStudentUsername = await admin.put('/api/admin/settings/profile').send({
-      firstName: `Admin${prefix}`,
+    const duplicateStudentUsername = await admin.put('/api/admin/settings/username').send({
       username: publicCreated.body.student.username,
       currentPassword: process.env.TEST_ADMIN_PASSWORD,
     }).expect(409);
@@ -980,7 +986,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .post('/api/auth/register')
       .send(publicRegistration)
       .expect(409);
-    assert.equal((await request(app).get('/api/auth/me').expect(200)).body.user, null);
+    await request(app).get('/api/auth/me').expect(401);
     await publicStudent
       .post('/api/auth/login')
       .send({ identifier: publicRegistration.firstName, password: 'wrong-password' })
@@ -1018,7 +1024,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     await publicStudent.get('/api/admin/students').expect(403);
     await publicStudent.get('/api/student/dashboard').expect(403);
     await publicStudent.post('/api/auth/logout').expect(204);
-    assert.equal((await publicStudent.get('/api/auth/me').expect(200)).body.user, null);
+    await publicStudent.get('/api/auth/me').expect(401);
 
     await admin.post('/api/admin/students').send({
       ...registration,
@@ -1321,8 +1327,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .send({ currentPassword: password, newPassword: newStudentPassword })
       .expect(403);
     await student.post('/api/auth/logout').expect(204);
-    await student.get('/api/auth/me').expect(200);
-    assert.equal((await student.get('/api/auth/me').expect(200)).body.user, null);
+    await student.get('/api/auth/me').expect(401);
     await student
       .post('/api/auth/login')
       .send({ identifier: firstName, password })
@@ -1417,7 +1422,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     await admin.get('/api/admin/users/summary').expect(200);
 
     await admin.post('/api/auth/logout').expect(204);
-    assert.equal((await admin.get('/api/auth/me').expect(200)).body.user, null);
+    await admin.get('/api/auth/me').expect(401);
     await admin
       .post('/api/auth/login')
       .send({ identifier: process.env.TEST_ADMIN_USERNAME, password: process.env.TEST_ADMIN_PASSWORD })

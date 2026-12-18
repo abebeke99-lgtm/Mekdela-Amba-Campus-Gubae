@@ -48,7 +48,7 @@ const students = [
 
 const studentHeaders = [
   'No.', 'Full Name', 'First Name', 'Middle Name', 'Last Name', 'Email', 'Mobile Number', 'Gender',
-  'Department', 'Year Level', 'Region', 'Zone', 'Woreda', 'Registration Date',
+  'Department', 'Year Level', 'Region', 'Zone', 'Woreda',
 ];
 
 function assertHeadersInOrder(content) {
@@ -57,6 +57,10 @@ function assertHeadersInOrder(content) {
     position = content.indexOf(header, position + 1);
     assert.notEqual(position, -1, `missing or out-of-order export column: ${header}`);
   }
+}
+
+function assertRegistrationDateExcluded(content) {
+  assert.doesNotMatch(content, /Registration Date|Jan 3, 2026|Feb 4, 2026/);
 }
 
 test('Word export creates a DOCX containing the report table and student values', async () => {
@@ -78,6 +82,7 @@ test('Word export creates a DOCX containing the report table and student values'
   assert.match(document, /Print date:/);
   assert.match(footer, /Page/);
   assertHeadersInOrder(document);
+  assertRegistrationDateExcluded(document);
   assert.doesNotMatch(document, /Student ID/);
   assert.doesNotMatch(document, /must-not-export/);
 });
@@ -91,7 +96,7 @@ test('Excel export creates formatted, filterable report and data sheets', () => 
 
   assert.match(workbook, /name="Student List"/);
   assert.match(workbook, /name="Summary"/);
-  assert.match(studentSheet, /<autoFilter ref="A6:N8"\/>/);
+  assert.match(studentSheet, /<autoFilter ref="A6:M8"\/>/);
   assert.match(studentSheet, /Full Name/);
   assert.match(studentSheet, /First Name/);
   assert.match(studentSheet, /Middle Name/);
@@ -100,6 +105,7 @@ test('Excel export creates formatted, filterable report and data sheets', () => 
   assert.match(studentSheet, /Year Level/);
   assert.match(studentSheet, /0912345678/);
   assertHeadersInOrder(studentSheet);
+  assertRegistrationDateExcluded(studentSheet);
   assert.match(studentSheet, /Bekele &amp; Co/);
   assert.match(studentSheet, /Engineering &amp; Design/);
   assert.doesNotMatch(studentSheet, /Student ID/);
@@ -117,8 +123,10 @@ test('CSV and printable report include complete student details but exclude cred
   assert.match(csv, /"No\.","Full Name","First Name","Middle Name","Last Name","Email","Mobile Number"/);
   assert.match(csv, /"Aster Mekonnen Bekele & Co"/);
   assert.match(csv, /aster@example\.test/);
-  assert.match(csv, /"Region","Zone","Woreda","Registration Date"/);
+  assert.match(csv, /"Region","Zone","Woreda"/);
   assert.equal(csv.split('\r\n')[0], `\uFEFF${studentHeaders.map((header) => `"${header}"`).join(',')}`);
+  assertHeadersInOrder(csv);
+  assertRegistrationDateExcluded(csv);
   assert.doesNotMatch(csv, /Student ID/);
   assert.doesNotMatch(csv, /must-not-export/);
   assert.match(printable, /Student Information/);
@@ -130,6 +138,7 @@ test('CSV and printable report include complete student details but exclude cred
   assert.match(printable, /<th scope="col">Middle Name<\/th>/);
   assert.match(printable, /<th scope="col">Last Name<\/th>/);
   assertHeadersInOrder(printable);
+  assertRegistrationDateExcluded(printable);
   assert.match(printable, /aster@example\.test/);
   assert.doesNotMatch(printable, /Student ID/);
   assert.doesNotMatch(printable, /must-not-export/);
@@ -148,5 +157,6 @@ test('SVG export creates the accessible horizontal student table with escaped la
   assert.match(svg, /Engineering &amp; Design/);
   assert.match(svg, /<desc id="student-report-description">/);
   assertHeadersInOrder(svg);
+  assertRegistrationDateExcluded(svg);
   assert.doesNotMatch(svg, /Student ID|must-not-export/);
 });

@@ -18,6 +18,11 @@ test('React JSX uses the automatic runtime', () => {
   assert.ok(config.plugins.flat().some((plugin) => plugin.name === 'vite:react-babel'));
 });
 
+test('heavy dashboard export dependencies are optimized at startup', () => {
+  const config = viteConfig({ command: 'serve', mode: 'development' });
+  assert.deepEqual(config.optimizeDeps.include, ['docx', 'fflate']);
+});
+
 test('the development API proxy uses VITE_API_BASE_URL', () => {
   const previous = process.env.VITE_API_BASE_URL;
   process.env.VITE_API_BASE_URL = 'http://127.0.0.1:5001/';

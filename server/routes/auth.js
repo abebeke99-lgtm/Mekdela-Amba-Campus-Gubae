@@ -114,7 +114,7 @@ async function authenticateLogin(request, response) {
 router.post('/auth/login', authLimiter, authenticateLogin);
 
 router.get('/auth/me', async (request, response) => {
-  if (!request.auth) return response.json({ user: null });
+  if (!request.auth) throw new HttpError(401, 'Sign in is required.');
   if (request.auth.role === 'admin') {
     const result = await routeDatabase().query(
       `SELECT id, username, first_name, middle_name, last_name, email, is_active,

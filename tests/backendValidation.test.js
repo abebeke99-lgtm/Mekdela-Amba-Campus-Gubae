@@ -191,7 +191,11 @@ test('administrator usernames enforce the allowed format and system status accep
     adminUsernameChangeSchema.parse({ username: 'Admin.2025_x', currentPassword: 'pass' }),
     { username: 'Admin.2025_x', currentPassword: 'pass' },
   );
-  for (const username of ['abc', 'a'.repeat(31), 'admin-name', 'admin name']) {
+  assert.deepEqual(
+    adminUsernameChangeSchema.parse({ username: 'abc', currentPassword: 'pass' }),
+    { username: 'abc', currentPassword: 'pass' },
+  );
+  for (const username of ['ab', 'a'.repeat(31), 'admin-name', 'admin name']) {
     assert.equal(adminUsernameUpdateSchema.safeParse({ username }).success, false);
   }
   assert.deepEqual(

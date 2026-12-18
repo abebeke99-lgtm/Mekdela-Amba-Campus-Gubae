@@ -19,7 +19,7 @@ export function SystemStatusProvider({ children }) {
     setStatus((current) => ({ ...current, loading: true }));
     request.promise = (async () => {
       try {
-        const { status: nextStatus } = await api.systemStatus(signal);
+        const { systemStatus: nextStatus } = await api.systemStatus(signal);
         setStatus({ ...nextStatus, loading: false, error: '' });
       } catch (error) {
         if (error?.name !== 'AbortError') {

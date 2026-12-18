@@ -58,22 +58,13 @@ function studentExportValues(student, index) {
     locationName(student, 'region'),
     locationName(student, 'zone'),
     locationName(student, 'woreda'),
-    registrationDate(student.registrationDate),
   ];
 }
 
 const STUDENT_EXPORT_HEADERS = [
   'No.', 'Full Name', 'First Name', 'Middle Name', 'Last Name', 'Email', 'Mobile Number', 'Gender',
-  'Department', 'Year Level', 'Region', 'Zone', 'Woreda', 'Registration Date',
+  'Department', 'Year Level', 'Region', 'Zone', 'Woreda',
 ];
-
-function registrationDate(value) {
-  if (!value) return 'N/A';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? 'N/A'
-    : new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
-}
 
 function isRegistered(student) {
   const status = String(student.registrationStatus || '').toLowerCase().replaceAll('_', ' ');
@@ -107,6 +98,9 @@ function cell(value, header = false) {
 
 export async function createStudentsWordBlob(students, departmentLabel) {
   const printDate = new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date());
+  const wordColumnWidths = [420, 1600, 1150, 1150, 1150, 1750, 1300, 700, 1400, 1000, 1050, 1050, 1050];
+  const contentWidth = 16838 - (360 * 2);
+  const widthScale = contentWidth / wordColumnWidths.reduce((total, width) => total + width, 0);
   const rows = [
     new TableRow({
       tableHeader: true,
@@ -152,7 +146,7 @@ export async function createStudentsWordBlob(students, departmentLabel) {
         new Table({
           rows,
           width: { size: 100, type: WidthType.PERCENTAGE },
-          columnWidths: [420, 1600, 1150, 1150, 1150, 1750, 1300, 700, 1400, 1000, 1050, 1050, 1050, 1348],
+          columnWidths: wordColumnWidths.map((width) => Math.round(width * widthScale)),
         }),
       ],
     }],
@@ -290,7 +284,7 @@ function createStudentWorkbookSheets(students, departmentLabel) {
   return [
     worksheetXml({
       rows: studentRows,
-      widths: [8, 24, 18, 18, 18, 30, 19, 12, 24, 18, 20, 20, 20, 26],
+      widths: [8, 24, 18, 18, 18, 30, 19, 12, 24, 18, 20, 20, 20],
       headerRow: 6,
       freezeRow: 6,
     }),
@@ -357,14 +351,15 @@ export function createStudentsCsv(students) {
 
 export function createStudentsPrintableHtml(students, departmentLabel) {
   const printDate = new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date());
-  const columnWidths = [3, 10, 6, 6, 6, 12, 9, 5, 9, 7, 6, 6, 6, 9];
+  const columnWidths = [3, 10, 6, 6, 6, 12, 9, 5, 9, 7, 6, 6, 6];
+  const totalColumnWidth = columnWidths.reduce((total, width) => total + width, 0);
   const headerCells = STUDENT_EXPORT_HEADERS.map((label) => `<th scope="col">${xmlEscape(label)}</th>`).join('');
   const rows = students.map((student, index) => (
     `<tr>${studentExportValues(student, index).map((value) => (
       `<td title="${xmlEscape(value)}"><span>${xmlEscape(value)}</span></td>`
     )).join('')}</tr>`
   )).join('');
-  const colgroup = columnWidths.map((width) => `<col style="width:${width}%">`).join('');
+  const colgroup = columnWidths.map((width) => `<col style="width:${(width / totalColumnWidth) * 100}%">`).join('');
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Student Information</title>
 <style>
@@ -393,8 +388,8 @@ export function printStudentsToPdf(students, departmentLabel) {
 }
 
 export function createStudentsSvg(students, departmentLabel) {
-  const widths = [55, 170, 120, 120, 120, 210, 135, 85, 180, 120, 125, 125, 125, 290];
-  const width = 2050;
+  const widths = [55, 170, 120, 120, 120, 210, 135, 85, 180, 120, 125, 125, 125];
+  const width = widths.reduce((total, columnWidth) => total + columnWidth, 0) + 60;
   const tableX = 30;
   const titleY = 38;
   const tableY = 92;

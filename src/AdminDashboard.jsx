@@ -60,9 +60,8 @@ const STUDENT_TABLE_COLUMNS = [
   ['Region', 'region'],
   ['Zone', 'zone'],
   ['Woreda', 'woreda'],
-  ['Registration Date', 'registrationDate'],
 ];
-const STUDENT_TABLE_WIDTHS = [48, 150, 86, 86, 86, 125, 95, 70, 115, 85, 85, 85, 85, 130, 140];
+const STUDENT_TABLE_WIDTHS = [48, 150, 86, 86, 86, 125, 95, 70, 115, 85, 85, 85, 85, 140];
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: LayoutDashboard },
   { label: 'Department Management', icon: Building2 },
@@ -95,14 +94,6 @@ function hasAdminRole(user) {
 
 function adminInitials(user) {
   return adminName(user).split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
-}
-
-function formatStudentDate(value, locale = 'en-US') {
-  if (!value) return '';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? ''
-    : new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
 function StudentTableCell({ value }) {
@@ -543,7 +534,7 @@ export default function AdminDashboard() {
       setStudentSortOrder((order) => order === 'asc' ? 'desc' : 'asc');
     } else {
       setStudentSortBy(field);
-      setStudentSortOrder(field === 'registrationDate' ? 'desc' : 'asc');
+      setStudentSortOrder('asc');
     }
     setPage(1);
   }
@@ -609,9 +600,9 @@ export default function AdminDashboard() {
                 </th>)}
                 <th>{t('Actions')}</th>
               </tr></thead><tbody>
-                {loadingStudents && students.length === 0 && <tr><td className="admin-table-message" colSpan="15"><span className="admin-spinner small" />{t('Loading student records...')}</td></tr>}
-                {!loadingStudents && studentsError && students.length === 0 && <tr><td className="admin-table-message" colSpan="15">{t('Student records are unavailable. Use Retry above.')}</td></tr>}
-                {!loadingStudents && !studentsError && students.length === 0 && <tr><td className="admin-empty" colSpan="15"><strong>{t('No registered students found')}</strong><span>{t('Change the search or department filter, or register a student.')}</span></td></tr>}
+                {loadingStudents && students.length === 0 && <tr><td className="admin-table-message" colSpan="14"><span className="admin-spinner small" />{t('Loading student records...')}</td></tr>}
+                {!loadingStudents && studentsError && students.length === 0 && <tr><td className="admin-table-message" colSpan="14">{t('Student records are unavailable. Use Retry above.')}</td></tr>}
+                {!loadingStudents && !studentsError && students.length === 0 && <tr><td className="admin-empty" colSpan="14"><strong>{t('No registered students found')}</strong><span>{t('Change the search or department filter, or register a student.')}</span></td></tr>}
                 {students.map((student, index) => {
                   const rowNumber = (page - 1) * PAGE_SIZE + index + 1;
                   const fullName = [student.firstName, student.middleName, student.lastName].filter(Boolean).join(' ').trim();
@@ -628,7 +619,6 @@ export default function AdminDashboard() {
                     region: studentField(student, 'region'),
                     zone: studentField(student, 'zone'),
                     woreda: studentField(student, 'woreda'),
-                    registrationDate: formatStudentDate(student.registrationDate, language === 'am' ? 'am-ET' : 'en-US'),
                   };
                   const name = [student.firstName, student.middleName, student.lastName].filter(Boolean).join(' ') || t('student');
                   const deleting = deletingStudentId !== null;

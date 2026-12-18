@@ -2,7 +2,7 @@ import { translateText } from '../i18n/TranslationProvider.jsx';
 
 const API_REQUEST_TIMEOUT_MS = 15_000;
 const STARTUP_REQUEST_TIMEOUT_MS = 30_000;
-const STARTUP_RETRY_DELAYS_MS = [750, 1_500];
+const STARTUP_RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 8_000];
 const SERVER_STARTING_MESSAGE = 'Server is starting, please wait a moment...';
 
 export class ApiError extends Error {
@@ -141,7 +141,12 @@ export const api = {
   },
 
   async currentUser(signal) {
-    return requestWithStartupRetries('/api/auth/me', { signal });
+    try {
+      return await requestWithStartupRetries('/api/auth/me', { signal });
+    } catch (error) {
+      if (error?.status === 401) return { user: null };
+      throw error;
+    }
   },
 
   async registerStudent(values) {

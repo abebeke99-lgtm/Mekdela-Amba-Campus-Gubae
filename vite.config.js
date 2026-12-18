@@ -7,6 +7,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    optimizeDeps: {
+      include: ['docx', 'fflate'],
+    },
     server: {
       proxy: {
         '/api': {

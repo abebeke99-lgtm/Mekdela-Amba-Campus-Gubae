@@ -4,6 +4,7 @@ import { readSystemStatus, systemClosedError } from './services/systemStatus.js'
 const routesAvailableWhenClosed = new Set([
   'GET /health',
   'GET /system/status',
+  'GET /auth/me',
   'POST /auth/login',
   'POST /auth/register',
   'POST /auth/logout',

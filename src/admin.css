@@ -200,7 +200,7 @@
 .admin-export-excel:hover:not(:disabled) { background: #166534; }
 .admin-date { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: #475569; background: #fff; font-size: 10px; white-space: nowrap; }
 .admin-table-scroll { min-width: 0; max-height: min(68vh, 720px); overflow: auto; overscroll-behavior: contain; }
-.admin-student-table { width: 100%; min-width: 1471px; table-layout: fixed; border-collapse: collapse; text-align: left; }
+.admin-student-table { width: 100%; min-width: 1341px; table-layout: fixed; border-collapse: collapse; text-align: left; }
 .admin-student-table thead { color: #475569; background: #f8fafc; }
 .admin-student-table th { position: sticky; top: 0; z-index: 2; height: 44px; padding: 0 10px; border-right: 1px solid var(--line); border-bottom: 2px solid #cbd5e1; font-size: 9px; font-weight: 750; letter-spacing: .035em; text-transform: uppercase; white-space: nowrap; background: #f8fafc; }
 .admin-sort-button { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; color: inherit; background: transparent; font: inherit; font-weight: 700; cursor: pointer; }

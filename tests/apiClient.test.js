@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import react from '@vitejs/plugin-react';
+import { createServer } from 'vite';
+
+const vite = await createServer({
+  configFile: false,
+  plugins: [react()],
+  root: fileURLToPath(new URL('..', import.meta.url)),
+  server: { middlewareMode: true },
+  appType: 'custom',
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+const { api } = await vite.ssrLoadModule('/src/services/api.js');
+test.after(() => vite.close());
+
+function jsonResponse(status, payload) {
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    headers: { get: () => 'application/json' },
+    async json() {
+      return payload;
+    },
+  };
+}
+
+test('currentUser treats an authentication 401 as a signed-out session', async () => {
+  const previousFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    return jsonResponse(401, { message: 'Sign in is required.' });
+  };
+
+  try {
+    assert.deepEqual(await api.currentUser(), { user: null });
+    assert.equal(requests, 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('startup retries use bounded exponential backoff and stop after five attempts', async () => {
+  const previousFetch = globalThis.fetch;
+  const previousSetTimeout = globalThis.setTimeout;
+  const retryDelays = [];
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    return jsonResponse(502, { message: 'API backend unavailable' });
+  };
+  globalThis.setTimeout = (callback, delay, ...args) => {
+    if ([2_000, 4_000, 8_000].includes(delay)) {
+      retryDelays.push(delay);
+      return previousSetTimeout(callback, 0, ...args);
+    }
+    return previousSetTimeout(callback, delay, ...args);
+  };
+
+  try {
+    await assert.rejects(api.systemStatus(), (error) => {
+      assert.equal(error.status, 502);
+      assert.equal(error.message, 'Server is starting, please wait a moment...');
+      return true;
+    });
+    assert.equal(requests, 5);
+    assert.deepEqual(retryDelays, [2_000, 4_000, 8_000, 8_000]);
+  } finally {
+    globalThis.fetch = previousFetch;
+    globalThis.setTimeout = previousSetTimeout;
+  }
+});
+
+test('system status does not show the startup message for client errors', async () => {
+  const previousFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    return jsonResponse(403, { message: 'Forbidden' });
+  };
+
+  try {
+    await assert.rejects(api.systemStatus(), (error) => {
+      assert.equal(error.status, 403);
+      assert.equal(error.message, 'Forbidden');
+      return true;
+    });
+    assert.equal(requests, 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});

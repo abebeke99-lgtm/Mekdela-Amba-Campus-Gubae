@@ -12,6 +12,16 @@ const EMPTY_PASSWORD = {
   confirmPassword: '',
 };
 const DEFAULT_STATUS = { isOpen: true, closedMessage: '' };
+const adminUsernamePattern = /^[A-Za-z0-9._]+$/;
+
+function adminUsernameError(value) {
+  const username = value.trim();
+  if (username.length < 3 || username.length > 30) return 'Username must be 3 to 30 characters.';
+  if (!adminUsernamePattern.test(username)) {
+    return 'Use only letters, numbers, dots, and underscores in the username.';
+  }
+  return '';
+}
 
 function PasswordField({ label, name, value, visible, onChange, onToggle, autoComplete, error }) {
   const { t } = useTranslation();
@@ -128,14 +138,12 @@ export default function AdminSettings({ onUserUpdated }) {
     event.preventDefault();
     if (usernameSaving || !profile) return;
     const username = usernameDraft.trim();
-    if (username.length < 4 || username.length > 30) {
-      setUsernameFieldErrors({ username: 'Username must be 4 to 30 characters.' });
+    const validationError = adminUsernameError(username);
+    if (validationError) {
+      setUsernameFieldErrors({ username: validationError });
       return;
     }
-    if (!/^[A-Za-z0-9._]+$/.test(username)) {
-      setUsernameFieldErrors({ username: 'Use only letters, numbers, dots, and underscores in the username.' });
-      return;
-    }
+    if (!usernameHasChanges) return;
     if (!usernamePassword) {
       setUsernameFieldErrors({ currentPassword: 'Current password is required.' });
       return;
@@ -155,7 +163,13 @@ export default function AdminSettings({ onUserUpdated }) {
     } catch (error) {
       const fieldErrors = error?.details?.fieldErrors || {};
       setUsernameFieldErrors(fieldErrors);
-      if (!Object.keys(fieldErrors).length) setUsernameError(error?.message || 'Unable to update your username.');
+      if (error?.status === 401 && !fieldErrors.currentPassword) {
+        setUsernameError('Your administrator session has expired. Sign in again.');
+      } else if (error?.status === 0 || [502, 503, 504].includes(error?.status)) {
+        setUsernameError('Unable to connect to the server. Please try again.');
+      } else if (!Object.keys(fieldErrors).length) {
+        setUsernameError(error?.message || 'Unable to update your username.');
+      }
     } finally {
       setUsernameSaving(false);
     }
@@ -255,7 +269,10 @@ export default function AdminSettings({ onUserUpdated }) {
     setConfirmStatus(nextIsOpen);
   }
 
-  const usernameHasChanges = usernameDraft.trim() !== profile?.username;
+  const usernameHasChanges = Boolean(profile?.username)
+    && usernameDraft.trim().toLowerCase() !== profile.username.toLowerCase();
+  const usernameValidationError = usernameHasChanges ? adminUsernameError(usernameDraft) : '';
+  const usernameCanSave = usernameHasChanges && !usernameValidationError;
   return <div className="admin-page-content admin-settings-page">
     <div className="admin-settings-stack">
       <section className="admin-settings-section" aria-labelledby="admin-profile-title">
@@ -290,8 +307,20 @@ export default function AdminSettings({ onUserUpdated }) {
             </label>
             <label className="admin-settings-field">
               <span>{t('New Username')}</span>
-              <input autoComplete="username" value={usernameDraft} onChange={(event) => { setUsernameDraft(event.target.value); setUsernameFieldErrors((current) => ({ ...current, username: undefined })); setUsernameNotice(''); }} maxLength={30} required />
-              {usernameFieldErrors.username && <small role="alert">{t(usernameFieldErrors.username)}</small>}
+              <input
+                autoComplete="username"
+                value={usernameDraft}
+                onChange={(event) => {
+                  setUsernameDraft(event.target.value);
+                  setUsernameFieldErrors((current) => ({ ...current, username: undefined }));
+                  setUsernameError('');
+                  setUsernameNotice('');
+                }}
+                aria-invalid={Boolean(usernameFieldErrors.username || usernameValidationError)}
+                maxLength={30}
+                required
+              />
+              {(usernameFieldErrors.username || usernameValidationError) && <small role="alert">{t(usernameFieldErrors.username || usernameValidationError)}</small>}
             </label>
             {usernameHasChanges && <PasswordField
               label="Current Password"
@@ -303,10 +332,9 @@ export default function AdminSettings({ onUserUpdated }) {
               onToggle={() => setVisiblePasswords((current) => ({ ...current, usernamePassword: !current.usernamePassword }))}
               error={usernameFieldErrors.currentPassword}
             />}
-            <small className="admin-settings-password-hint">{t('Username must be 4 to 30 characters.')}</small>
             <div className="admin-settings-actions">
               <button type="button" className="admin-secondary" onClick={cancelUsername} disabled={usernameSaving}>{t('Cancel')}</button>
-              <button type="submit" className="admin-primary" disabled={usernameSaving || !usernameHasChanges}>{usernameSaving ? t('Saving…') : t('Save Changes')}</button>
+              <button type="submit" className="admin-primary" disabled={usernameSaving || !usernameCanSave}>{usernameSaving ? t('Saving…') : t('Save Changes')}</button>
             </div>
           </form>}
       </section>
@@ -319,7 +347,6 @@ export default function AdminSettings({ onUserUpdated }) {
           <PasswordField label="Current Password" name="currentPassword" autoComplete="current-password" value={passwords.currentPassword} visible={Boolean(visiblePasswords.currentPassword)} onChange={(value) => updatePassword('currentPassword', value)} onToggle={() => setVisiblePasswords((current) => ({ ...current, currentPassword: !current.currentPassword }))} />
           <PasswordField label="New Password" name="newPassword" autoComplete="new-password" value={passwords.newPassword} visible={Boolean(visiblePasswords.newPassword)} onChange={(value) => updatePassword('newPassword', value)} onToggle={() => setVisiblePasswords((current) => ({ ...current, newPassword: !current.newPassword }))} />
           <PasswordField label="Confirm New Password" name="confirmPassword" autoComplete="new-password" value={passwords.confirmPassword} visible={Boolean(visiblePasswords.confirmPassword)} onChange={(value) => updatePassword('confirmPassword', value)} onToggle={() => setVisiblePasswords((current) => ({ ...current, confirmPassword: !current.confirmPassword }))} />
-          <small className="admin-settings-password-hint">{t('Use at least 8 characters and no more than 72 UTF-8 bytes. Other administrator sessions will be signed out.')}</small>
           <div className="admin-settings-actions">
             <button type="button" className="admin-secondary" onClick={cancelPassword} disabled={passwordSaving}>{t('Cancel')}</button>
             <button type="submit" className="admin-primary" disabled={passwordSaving}>{passwordSaving ? t('Updating…') : t('Update Password')}</button>
@@ -343,7 +370,6 @@ export default function AdminSettings({ onUserUpdated }) {
             <label className="admin-settings-field">
               <span>{t('Closed Message (optional)')}</span>
               <textarea value={statusDraft.closedMessage} onChange={(event) => { setStatusDraft((current) => ({ ...current, closedMessage: event.target.value })); setStatusNotice(''); }} rows={3} maxLength={500} placeholder={t('Student services are temporarily closed.')} disabled={Boolean(statusError)} />
-              <small>{t('Displayed to users while student services are unavailable.')}</small>
             </label>
             <div className="admin-settings-actions">
               <button type="button" className="admin-secondary" onClick={cancelSystemStatus} disabled={statusSaving}>{t('Cancel')}</button>

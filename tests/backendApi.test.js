@@ -26,10 +26,31 @@ test('health reports actual database availability', async () => {
   assert.deepEqual(renderHealth.body, response.body);
 });
 
+test('system status returns an API health payload and the configured system state', {
+  skip: process.env.DATABASE_URL ? false : 'A database is required to read system availability.',
+}, async () => {
+  const response = await request(app).get('/api/system/status').expect(200);
+  assert.equal(response.body.status, 'ok');
+  assert.equal(response.body.database, 'connected');
+  assert.equal(typeof response.body.systemStatus.isOpen, 'boolean');
+});
+
 test('admin-only routes reject anonymous requests', async () => {
   await request(app).get('/api/admin/students').expect(401);
   await request(app).post('/api/admin/students').send({}).expect(401);
+  await request(app)
+    .put('/api/admin/settings/username')
+    .send({ username: 'newadmin', currentPassword: 'current-password' })
+    .expect(401);
   await request(app).post('/api/auth/admin/register').send({}).expect(404);
+});
+
+test('current-user endpoint returns a JSON 401 when signed out without requiring the database', async () => {
+  const response = await request(app).get('/api/auth/me').expect(401);
+  assert.deepEqual(response.body, {
+    error: 'Sign in is required.',
+    message: 'Sign in is required.',
+  });
 });
 
 test('student profile mutations require an authenticated student session', async () => {
