@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { YEAR_LEVELS } from '../../shared/yearLevels.js';
 import { api } from '../services/api.js';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
 
@@ -15,7 +14,6 @@ function studentForm(student) {
     mobileNumber: student.mobileNumber ?? student.phoneNumber ?? '',
     gender: student.gender || '',
     departmentId: student.departmentId || student.department?.id || '',
-    yearLevel: student.yearLevel || '',
     region: student.regionName || student.region?.name || '',
     zone: student.zoneName || student.zone?.name || '',
     woreda: student.woredaName || student.woreda?.name || '',
@@ -40,7 +38,6 @@ function validateForm(values) {
     ? 'Enter 10 digits starting with 09 or 07.'
     : 'Mobile number is required.';
   if (!values.departmentId) errors.departmentId = 'Department is required.';
-  if (!values.yearLevel) errors.yearLevel = 'Select a year level.';
   if (values.region.length > 100) errors.region = 'Location must be 100 characters or fewer.';
   if (values.zone.length > 100) errors.zone = 'Location must be 100 characters or fewer.';
   if (values.woreda.length > 100) errors.woreda = 'Location must be 100 characters or fewer.';
@@ -128,7 +125,6 @@ export default function StudentInformationEditor({
         mobileNumber: values.mobileNumber.trim(),
         gender: values.gender || null,
         departmentId: values.departmentId,
-        yearLevel: values.yearLevel,
         region: values.region.trim() || null,
         zone: values.zone.trim() || null,
         woreda: values.woreda.trim() || null,
@@ -225,14 +221,6 @@ export default function StudentInformationEditor({
             </select>
             {loadingDepartments && <small className="student-editor-loading" role="status">{t('Loading departments…')}</small>}
             {renderError('departmentId')}
-          </label>
-          <label>
-            <span>{t('Year Level')}<b aria-hidden="true">*</b></span>
-            <select ref={refFor('yearLevel')} name="yearLevel" value={values.yearLevel} onChange={updateField} aria-invalid={Boolean(errors.yearLevel)}>
-              <option value="">{t('Select Year Level')}</option>
-              {YEAR_LEVELS.map((yearLevel) => <option key={yearLevel} value={yearLevel}>{t(yearLevel)}</option>)}
-            </select>
-            {renderError('yearLevel')}
           </label>
           <label>
             <span>{t('Region')}</span>

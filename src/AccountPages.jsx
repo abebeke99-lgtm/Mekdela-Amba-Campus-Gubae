@@ -260,7 +260,8 @@ export function RegistrationPage() {
     else if (!/^[\p{L}\p{M} ]+$/u.test(lastName)) {
       nextErrors.lastName = 'Enter your name using letters only.';
     }
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) nextErrors.email = 'Enter a valid email address.';
+    if (!email) nextErrors.email = 'Email is required.';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) nextErrors.email = 'Enter a valid email address.';
     if (!/^0[79][0-9]{8}$/.test(phoneNumber)) {
       nextErrors.phoneNumber = 'Enter 10 digits starting with 09 or 07.';
     }
@@ -363,7 +364,7 @@ export function RegistrationPage() {
           </fieldset>
           <label>
             <span>{t('Email')}</span>
-            <input type="email" name="email" autoComplete="email" maxLength={254} aria-invalid={Boolean(fieldErrors.email)} onChange={() => setFieldErrors((current) => ({ ...current, email: undefined }))} />
+            <input type="email" name="email" autoComplete="email" maxLength={254} required aria-invalid={Boolean(fieldErrors.email)} onChange={() => setFieldErrors((current) => ({ ...current, email: undefined }))} />
             {fieldErrors.email && <small className="account-field-error">{t(fieldErrors.email)}</small>}
           </label>
           <label>

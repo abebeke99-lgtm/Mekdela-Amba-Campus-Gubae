@@ -41,7 +41,8 @@ import { readSystemStatus } from '../services/systemStatus.js';
 const router = Router();
 const requireAdmin = requireRole('admin');
 
-const userListCte = `WITH users AS (
+function buildUserListCte(adminYearLevelExpression) {
+  return `WITH users AS (
   SELECT s.id, s.id AS "studentId", s.first_name AS "firstName", s.middle_name AS "middleName",
          s.last_name AS "lastName",
          s.username, s.phone_number AS "phoneNumber",
@@ -68,13 +69,15 @@ const userListCte = `WITH users AS (
          a.department_id AS "departmentId", a.email,
          r.name AS region, z.name AS zone, w.name AS woreda,
          NULL::text AS "registrationStatus", a.gender,
-         a.year_level AS "yearLevel"
+         ${adminYearLevelExpression} AS "yearLevel"
   FROM admins a
   LEFT JOIN departments d ON d.id = a.department_id
+  LEFT JOIN batch_sections bs ON bs.id = a.batch_section_id
   LEFT JOIN regions r ON r.id = a.region_id
   LEFT JOIN zones z ON z.id = a.zone_id
   LEFT JOIN woredas w ON w.id = a.woreda_id
 )`;
+}
 
 const userSortColumns = {
   id: 'id',
@@ -433,6 +436,20 @@ router.get('/admin/users', requireAdmin, async (request, response) => {
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const database = routeDatabase();
+  const adminYearLevelColumn = await database.query(
+    `SELECT EXISTS (
+       SELECT 1
+       FROM information_schema.columns
+       WHERE table_schema = current_schema()
+         AND table_name = 'admins'
+         AND column_name = 'year_level'
+     ) AS available`,
+  );
+  // Before migration 020, administrator year levels are stored through their legacy batch-section link.
+  const adminYearLevelExpression = adminYearLevelColumn.rows[0].available
+    ? 'COALESCE(a.year_level, bs.name)'
+    : 'bs.name';
+  const userListCte = buildUserListCte(adminYearLevelExpression);
   const count = await database.query(`${userListCte} SELECT count(*)::int AS total FROM users ${where}`, values);
   const offset = (query.page - 1) * query.pageSize;
   const pageValues = [...values, query.pageSize, offset];
@@ -800,6 +817,7 @@ router.put('/admin/students/:id', requireAdmin, async (request, response) => {
     const student = await findStudent(client, id);
     await writeAudit(client, request, 'student.updated', 'student', id, {
       registrationStatus: input.registrationStatus,
+      yearLevel: input.yearLevel,
     });
     return student;
   });

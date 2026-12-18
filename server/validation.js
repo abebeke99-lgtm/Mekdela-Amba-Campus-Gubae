@@ -49,6 +49,11 @@ const email = z.preprocess(
     .nullable()
     .optional(),
 );
+const requiredEmail = z.string({ error: 'Enter your email address.' })
+  .trim()
+  .min(1, 'Enter your email address.')
+  .email('Enter a valid email address.')
+  .max(254, 'Email address must be 254 characters or fewer.');
 export { YEAR_LEVELS };
 const yearLevel = z.enum(YEAR_LEVELS);
 const gender = z.enum(['M', 'F']);
@@ -140,7 +145,7 @@ export const publicStudentRegistrationSchema = z.object({
   firstName: registrationName,
   middleName: registrationName,
   lastName: registrationName,
-  email,
+  email: requiredEmail,
   phoneNumber: localMobilePhone,
   departmentId: uuid,
   yearLevel,
@@ -191,7 +196,6 @@ export const studentSelfUpdateSchema = z.object({
     gender.nullable().optional(),
   ),
   departmentId: uuid,
-  yearLevel,
   region: optionalLocationName,
   zone: optionalLocationName,
   woreda: optionalLocationName,

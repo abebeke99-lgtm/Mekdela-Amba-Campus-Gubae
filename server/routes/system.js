@@ -8,7 +8,12 @@ export async function healthCheck(_request, response) {
   try {
     await requirePool().query('SELECT 1');
     response.json({ status: 'ok', database: 'connected' });
-  } catch {
+  } catch (error) {
+    console.error('API health check failed.', {
+      code: error?.code || 'HEALTH_CHECK_FAILED',
+      name: error?.name || 'Error',
+      message: error?.message || 'Unknown health-check error.',
+    });
     response.status(503).json({ status: 'unavailable', database: 'unavailable' });
   }
 }

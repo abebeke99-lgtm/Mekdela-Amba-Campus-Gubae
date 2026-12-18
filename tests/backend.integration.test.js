@@ -8,6 +8,7 @@ import { YEAR_LEVELS } from '../shared/yearLevels.js';
 
 const integrationConfigured = Boolean(
   process.env.TEST_DATABASE_URL
+  && process.env.TEST_DATABASE_NAME
   && process.env.TEST_ADMIN_USERNAME
   && process.env.TEST_ADMIN_PASSWORD
   && process.env.TEST_SESSION_SECRET,
@@ -22,10 +23,22 @@ function databaseTarget(value) {
 
 if (integrationConfigured) {
   if (
+    process.env.TEST_DATABASE_NAME === 'student_registration'
+    || !/^[a-z][a-z0-9_]*$/.test(process.env.TEST_DATABASE_NAME)
+  ) {
+    throw new Error('Integration tests require TEST_DATABASE_NAME to be a valid name separate from student_registration.');
+  }
+  if (
     applicationDatabaseUrl
     && databaseTarget(applicationDatabaseUrl) === databaseTarget(process.env.TEST_DATABASE_URL)
   ) {
     throw new Error('Integration tests require a test database distinct from DATABASE_URL.');
+  }
+  if (
+    applicationDatabaseUrl
+    && new URL(applicationDatabaseUrl).username === new URL(process.env.TEST_DATABASE_URL).username
+  ) {
+    throw new Error('Integration tests require database credentials separate from DATABASE_URL.');
   }
   process.env.NODE_ENV = 'test';
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
@@ -63,9 +76,9 @@ const expectedDepartments = [
 const testYearLevels = YEAR_LEVELS;
 
 test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
-  skip: integrationConfigured ? false : 'Set TEST_DATABASE_URL, TEST_ADMIN_USERNAME/PASSWORD, and TEST_SESSION_SECRET to run against the dedicated test database.',
+  skip: integrationConfigured ? false : 'Set TEST_DATABASE_URL, TEST_DATABASE_NAME, TEST_ADMIN_USERNAME/PASSWORD, and TEST_SESSION_SECRET to run against the dedicated test database.',
 }, async () => {
-  const databaseName = process.env.TEST_DATABASE_NAME || 'student_registration';
+  const databaseName = process.env.TEST_DATABASE_NAME;
   const identity = await database.query('SELECT current_database() AS name');
   assert.equal(identity.rows[0].name, databaseName, 'integration tests must use the dedicated student_registration database');
 
@@ -91,10 +104,12 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
   assert.ok(migrationResult.rows.some((row) => row.version === '018_student_title_options.sql'));
   assert.ok(migrationResult.rows.some((row) => row.version === '019_remove_student_titles.sql'));
   assert.ok(migrationResult.rows.some((row) => row.version === '020_year_level.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '021_student_identity_uniqueness.sql'));
 
   const expectedColumns = {
-    admins: ['id', 'username', 'password_hash', 'created_at', 'updated_at', 'is_active', 'first_name', 'middle_name', 'last_name', 'email', 'phone_number', 'gender', 'department_id', 'year_level', 'region_id', 'zone_id', 'woreda_id'],
-    students: ['id', 'first_name', 'middle_name', 'last_name', 'phone_number', 'email', 'department_id', 'region_id', 'zone_id', 'woreda_id', 'password_hash', 'registration_status', 'created_at', 'updated_at', 'is_active', 'username', 'gender', 'age', 'year_level'],
+    admins: ['id', 'username', 'password_hash', 'created_at', 'updated_at', 'is_active', 'first_name', 'middle_name', 'last_name', 'email', 'phone_number', 'gender', 'department_id', 'batch_section_id', 'year_level', 'region_id', 'zone_id', 'woreda_id'],
+    students: ['id', 'first_name', 'middle_name', 'last_name', 'phone_number', 'email', 'department_id', 'batch_section_id', 'region_id', 'zone_id', 'woreda_id', 'password_hash', 'registration_status', 'created_at', 'updated_at', 'is_active', 'username', 'gender', 'age', 'year_level'],
+    batch_sections: ['id', 'department_id', 'name', 'is_active', 'created_at', 'updated_at'],
     departments: ['id', 'name', 'created_at', 'updated_at', 'is_active'],
     regions: ['id', 'name', 'created_at', 'updated_at'],
     zones: ['id', 'region_id', 'name', 'created_at', 'updated_at'],
@@ -142,9 +157,8 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
   assert.equal(existingColumns.get('students').has('age'), true);
   assert.equal(existingColumns.get('students').has('title'), false);
   assert.equal(existingColumns.get('admins').has('title'), false);
-  assert.equal(existingColumns.get('students').has('batch_section_id'), false);
-  assert.equal(existingColumns.get('admins').has('batch_section_id'), false);
-  assert.equal(existingColumns.has('batch_sections'), false);
+  const sectionCount = await database.query('SELECT count(*)::int AS count FROM batch_sections');
+  assert.ok(sectionCount.rows[0].count >= expectedDepartments.length * YEAR_LEVELS.length);
 
   const requiredIndexes = [
     'departments_name_ci_uq',
@@ -160,9 +174,11 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     'admins_year_level_idx',
     'students_phone_number_uq',
     'students_email_ci_uq',
+    'students_email_normalized_uq',
     'students_first_name_ci_idx',
     'students_username_ci_uq',
     'students_department_id_idx',
+    'students_batch_section_id_idx',
     'students_region_zone_woreda_idx',
     'students_registration_status_idx',
     'students_year_level_idx',
@@ -192,6 +208,9 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     'admins_zone_region_fk',
     'admins_woreda_zone_fk',
     'students_year_level_ck',
+    'students_year_level_department_ck',
+    'students_batch_section_department_fk',
+    'admins_batch_section_department_fk',
     'zones_region_id_fkey',
     'woredas_zone_id_fkey',
     'students_department_id_fkey',
@@ -216,9 +235,14 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
 
   const publicDepartments = await request(app).get('/api/departments').expect(200);
   const departmentNames = publicDepartments.body.items.map((department) => department.name);
-  assert.equal(departmentNames.length, 18);
-  assert.equal(new Set(departmentNames.map((name) => name.toLocaleLowerCase())).size, 18);
-  assert.deepEqual([...departmentNames].sort(), [...expectedDepartments].sort());
+  assert.ok(departmentNames.length >= expectedDepartments.length);
+  assert.equal(
+    new Set(departmentNames.map((name) => name.toLocaleLowerCase())).size,
+    departmentNames.length,
+  );
+  for (const departmentName of expectedDepartments) {
+    assert.ok(departmentNames.includes(departmentName), `missing seeded department ${departmentName}`);
+  }
   assert.ok(publicDepartments.body.items.every((department) => department.isActive));
 
   const prefix = randomBytes(5).toString('hex');
@@ -532,7 +556,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .send({
         ...publicRegistration,
         firstName: `NewLocation${nameSuffix}`,
-        email: null,
+        email: `${prefix}-new-location@example.test`,
         phoneNumber: `07${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`,
         regionName: `New Region ${prefix}`,
         zoneName: `New Zone ${prefix}`,
@@ -619,7 +643,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .post('/api/auth/register')
       .send({
         ...publicRegistration,
-        email: null,
+        email: `${prefix}-duplicate-phone@example.test`,
         phoneNumber: `  ${publicRegistration.phoneNumber}  `,
       })
       .expect(409);
@@ -642,6 +666,11 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       .post('/api/auth/register')
       .send({ ...publicRegistration, dateOfBirth: '2000-01-01' })
       .expect(400);
+    const { email: _missingEmail, ...missingPublicEmail } = publicRegistration;
+    await request(app)
+      .post('/api/auth/register')
+      .send(missingPublicEmail)
+      .expect(400);
     await request(app)
       .post('/api/auth/register')
       .send({ ...publicRegistration, gender: 'Female' })
@@ -660,7 +689,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       const publicYearLevelStudent = await request(app).post('/api/auth/register').send({
         ...publicRegistration,
         firstName: `PublicLevel${String.fromCharCode(65 + index)}${nameSuffix}`,
-        email: null,
+        email: `${prefix}-year-${index}@example.test`,
         phoneNumber: `09${randomBytes(4).readUInt32BE(0).toString().slice(-8).padStart(8, '0')}`,
         yearLevel,
         departmentId,
@@ -711,7 +740,6 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
         mobileNumber: currentStudent.mobileNumber,
         gender: currentStudent.gender,
         departmentId: currentStudent.departmentId,
-        yearLevel,
         region: currentStudent.regionName,
         zone: currentStudent.zoneName,
         woreda: currentStudent.woredaName,
@@ -736,6 +764,11 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
             lastName: currentStudent.lastName,
             id: 'another-student',
           })
+          .expect(400);
+      }
+      if (index === 0) {
+        await studentView.patch('/api/students/me')
+          .send({ ...profileUpdate, yearLevel: '2nd Year' })
           .expect(400);
       }
       const updatedProfile = await studentView.patch('/api/students/me')
@@ -1259,6 +1292,15 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     assert.equal(updatedStudent.body.student.phoneNumber, phoneNumber);
     assert.equal(updatedStudent.body.student.yearLevel, '2nd Year');
     assert.equal(updatedStudent.body.student.departmentName, `Final Department Name ${prefix}`);
+    const academicUpdateAudit = await database.query(
+      `SELECT metadata->>'yearLevel' AS "yearLevel"
+       FROM audit_logs
+       WHERE action = 'student.updated' AND entity_type = 'student' AND entity_id = $1
+       ORDER BY created_at DESC, id DESC
+       LIMIT 1`,
+      [studentId],
+    );
+    assert.equal(academicUpdateAudit.rows[0]?.yearLevel, '2nd Year');
     const reportSource = await admin.get('/api/admin/students').query({
       page: 1,
       pageSize: 200,

@@ -74,7 +74,13 @@ async function request(path, options = {}) {
 
     if (!response.ok) {
       if ([502, 503, 504].includes(response.status)) {
-        throw new ApiError('Server offline', response.status);
+        const message = payload?.message || payload?.error
+          || 'The API backend is unavailable. Verify that the backend service is running.';
+        console.error(`[api] ${response.status} for ${method} ${path}.`, {
+          status: response.status,
+          message,
+        });
+        throw new ApiError(message, response.status, payload?.details);
       }
       if (!isJson && response.status === 404) {
         console.error(`[api] Non-JSON 404 for ${method} ${path}; verify the backend route and API proxy target.`);
@@ -117,7 +123,8 @@ async function requestWithStartupRetries(path, options = {}) {
       const retryable = error?.status === 0 || [502, 503, 504].includes(error?.status);
       if (!retryable) throw error;
       if (attempt >= STARTUP_RETRY_DELAYS_MS.length) {
-        throw new ApiError(SERVER_STARTING_MESSAGE, error.status);
+        const message = error.status === 0 ? SERVER_STARTING_MESSAGE : error.message;
+        throw new ApiError(message, error.status, error.details);
       }
       await new Promise((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAYS_MS[attempt]));
     }

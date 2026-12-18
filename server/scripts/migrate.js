@@ -4,13 +4,30 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createPool } from '../db.js';
 
-const expectedDatabase = 'student_registration';
+const productionDatabase = 'student_registration';
+const isTestDatabase = process.env.NODE_ENV === 'test';
+const expectedDatabase = isTestDatabase
+  ? process.env.TEST_DATABASE_NAME
+  : productionDatabase;
 const configuredDatabase = process.env.MIGRATION_DATABASE_NAME;
-if (configuredDatabase !== expectedDatabase) {
-  throw new Error(`Set MIGRATION_DATABASE_NAME=${expectedDatabase} before applying migrations.`);
+if (
+  isTestDatabase
+  && (
+    !expectedDatabase
+    || expectedDatabase === productionDatabase
+    || !/^[a-z][a-z0-9_]*$/.test(expectedDatabase)
+  )
+) {
+  throw new Error('In test mode, set TEST_DATABASE_NAME to a valid database name other than student_registration.');
 }
-
-const pool = createPool(process.env.DIRECT_URL, 'direct');
+if (configuredDatabase !== expectedDatabase) {
+  throw new Error(`Set MIGRATION_DATABASE_NAME to the exact intended database name before applying migrations.`);
+}
+const migrationUrl = isTestDatabase ? process.env.TEST_DIRECT_URL : process.env.DIRECT_URL;
+if (!migrationUrl) {
+  throw new Error(`${isTestDatabase ? 'TEST_DIRECT_URL' : 'DIRECT_URL'} is required.`);
+}
+const pool = createPool(migrationUrl, 'direct');
 const migrationsDirectory = fileURLToPath(new URL('../migrations/', import.meta.url));
 const migrationPattern = /^\d{3}_[a-z0-9_]+\.sql$/;
 let client;

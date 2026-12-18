@@ -63,6 +63,7 @@ test('new passwords share the eight-character and bcrypt byte limits', () => {
     firstName: validStudent.firstName,
     middleName: validStudent.middleName,
     lastName: validStudent.lastName,
+    email: 'student@example.test',
     phoneNumber: validStudent.phoneNumber,
     gender: validStudent.gender,
     yearLevel: validStudent.yearLevel,
@@ -351,10 +352,12 @@ test('public registration accepts text location names but rejects IDs and role o
     ...registration,
     email: 'not-an-email',
   }).success, false);
-  assert.equal(publicStudentRegistrationSchema.safeParse({
-    ...registration,
-    email: '',
-  }).data.email, null);
+  for (const invalidEmail of ['', null, undefined]) {
+    assert.equal(publicStudentRegistrationSchema.safeParse({
+      ...registration,
+      email: invalidEmail,
+    }).success, false);
+  }
   assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, yearLevel: 'Graduate' }).success, false);
   for (const invalidGender of ['Male', 'female', 'X', undefined]) {
     assert.equal(publicStudentRegistrationSchema.safeParse({ ...registration, gender: invalidGender }).success, false);
@@ -404,6 +407,7 @@ test('administrator student updates accept trimmed free-text locations while pre
   }).success, false);
   assert.equal(studentUpdateSchema.safeParse({ ...locationUpdate, age: 21 }).success, false);
   assert.equal(studentUpdateSchema.safeParse({ ...locationUpdate, gender: 'Female' }).success, false);
+  assert.equal(studentUpdateSchema.safeParse({ ...locationUpdate, yearLevel: 'Graduate' }).success, false);
   assert.equal(studentUpdateSchema.safeParse({
     ...locationUpdate,
     woredaName: 'W'.repeat(101),
@@ -428,8 +432,9 @@ test('student self updates trim and validate only editable profile fields', () =
     zone: ' Zone ',
     woreda: ' Woreda ',
   };
-  assert.deepEqual(studentSelfUpdateSchema.parse(profile), {
-    ...profile,
+  const { yearLevel: _yearLevel, ...editableProfile } = profile;
+  assert.deepEqual(studentSelfUpdateSchema.parse(editableProfile), {
+    ...editableProfile,
     firstName: 'Aster',
     middleName: null,
     lastName: 'Bekele',
@@ -446,13 +451,14 @@ test('student self updates trim and validate only editable profile fields', () =
     { registrationDate: '2026-12-16' },
     { password: 'Never accept a password here' },
     { createdAt: '2026-12-16' },
+    { yearLevel: '1st Year' },
   ]) {
-    assert.equal(studentSelfUpdateSchema.safeParse({ ...profile, ...forbidden }).success, false);
+    assert.equal(studentSelfUpdateSchema.safeParse({ ...editableProfile, ...forbidden }).success, false);
   }
-  assert.equal(studentSelfUpdateSchema.safeParse({ ...profile, email: 'not-an-email' }).success, false);
-  assert.equal(studentSelfUpdateSchema.safeParse({ ...profile, mobileNumber: '123' }).success, false);
-  assert.equal(studentSelfUpdateSchema.safeParse({ ...profile, yearLevel: 'Graduate' }).success, false);
-  assert.equal(studentSelfUpdateSchema.safeParse({ ...profile, gender: 'Female' }).success, false);
+  assert.equal(studentSelfUpdateSchema.safeParse({ ...editableProfile, email: 'not-an-email' }).success, false);
+  assert.equal(studentSelfUpdateSchema.safeParse({ ...editableProfile, mobileNumber: '123' }).success, false);
+  assert.equal(studentSelfUpdateSchema.safeParse({ ...editableProfile, yearLevel: 'Graduate' }).success, false);
+  assert.equal(studentSelfUpdateSchema.safeParse({ ...editableProfile, gender: 'Female' }).success, false);
 });
 
 test('student and user lists accept only standard gender filters and reject age fields', () => {

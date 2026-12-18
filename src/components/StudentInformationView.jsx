@@ -6,14 +6,6 @@ function fullName(student) {
   return [student.firstName, student.middleName, student.lastName].filter(Boolean).join(' ').trim();
 }
 
-function formatDate(value, locale) {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? null
-    : new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
-}
-
 function fieldValue(student, key) {
   const value = student?.[key];
   if (value && typeof value === 'object') return value.name || student?.[`${key}Name`] || null;
@@ -53,9 +45,8 @@ export default function StudentInformationView({
   onAddMissing,
   hideAccountIdentifiers = false,
 }) {
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
   const name = fullName(student);
-  const locale = language === 'am' ? 'am-ET' : 'en-US';
   const status = student.isActive === true
     ? t('Active')
     : student.isActive === false
@@ -90,7 +81,7 @@ export default function StudentInformationView({
 
       <InformationSection title="Academic Information">
         <InformationField label="Department" field="departmentId" value={fieldValue(student, 'department')} onAddMissing={onAddMissing} />
-        <InformationField label="Year Level" field="yearLevel" value={student.yearLevel ? t(student.yearLevel) : null} onAddMissing={onAddMissing} />
+        <InformationField label="Year Level" value={student.yearLevel ? t(student.yearLevel) : null} />
       </InformationSection>
 
       <InformationSection title="Address Information">

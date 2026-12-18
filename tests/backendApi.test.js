@@ -8,7 +8,11 @@ import { databaseError, errorHandler } from '../server/errors.js';
 if (!process.env.SESSION_SECRET) {
   process.env.SESSION_SECRET = 'test-only-session-secret-at-least-32-bytes';
 }
-const { default: app } = await import('../server/app.js');
+const [{ default: app }, { pool }, { healthCheck }] = await Promise.all([
+  import('../server/app.js'),
+  import('../server/db.js'),
+  import('../server/routes/system.js'),
+]);
 
 test('health reports actual database availability', async () => {
   if (process.env.DATABASE_URL) {
@@ -24,6 +28,40 @@ test('health reports actual database availability', async () => {
   assert.equal(response.body.database, 'unavailable');
   const renderHealth = await request(app).get('/health').expect(503);
   assert.deepEqual(renderHealth.body, response.body);
+});
+
+test('health checks log the underlying database failure without exposing it in the response', async () => {
+  const previousQuery = pool?.query;
+  const logs = [];
+  const previousError = console.error;
+  const response = {
+    status(status) {
+      this.statusCode = status;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  };
+  if (pool) {
+    pool.query = async () => {
+      throw Object.assign(new Error('simulated database connection failure'), { code: 'ETIMEDOUT' });
+    };
+  }
+  console.error = (...args) => logs.push(args);
+  try {
+    await healthCheck({}, response);
+  } finally {
+    console.error = previousError;
+    if (pool) pool.query = previousQuery;
+  }
+
+  assert.equal(response.statusCode, 503);
+  assert.deepEqual(response.body, { status: 'unavailable', database: 'unavailable' });
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0][0], 'API health check failed.');
+  assert.equal(logs[0][1].code, pool ? 'ETIMEDOUT' : 'HEALTH_CHECK_FAILED');
 });
 
 test('system status returns an API health payload and the configured system state', {

@@ -42,14 +42,16 @@ test('currentUser treats an authentication 401 as a signed-out session', async (
   }
 });
 
-test('startup retries use bounded exponential backoff and stop after five attempts', async () => {
+test('startup retries preserve backend errors and stop after five attempts', async () => {
   const previousFetch = globalThis.fetch;
   const previousSetTimeout = globalThis.setTimeout;
   const retryDelays = [];
   let requests = 0;
   globalThis.fetch = async () => {
     requests += 1;
-    return jsonResponse(502, { message: 'API backend unavailable' });
+    return jsonResponse(502, {
+      message: 'The API backend is unavailable. Start it and verify the configured proxy port.',
+    });
   };
   globalThis.setTimeout = (callback, delay, ...args) => {
     if ([2_000, 4_000, 8_000].includes(delay)) {
@@ -62,7 +64,7 @@ test('startup retries use bounded exponential backoff and stop after five attemp
   try {
     await assert.rejects(api.systemStatus(), (error) => {
       assert.equal(error.status, 502);
-      assert.equal(error.message, 'Server is starting, please wait a moment...');
+      assert.equal(error.message, 'The API backend is unavailable. Start it and verify the configured proxy port.');
       return true;
     });
     assert.equal(requests, 5);

@@ -27,7 +27,7 @@ export function SystemStatusProvider({ children }) {
             ...current,
             loading: false,
             error: error.status === 0 || [502, 503, 504].includes(error.status)
-              ? 'Server is starting, please wait a moment...'
+              ? error.message || 'Server is starting, please wait a moment...'
               : 'System status is unavailable right now.',
           }));
         }
