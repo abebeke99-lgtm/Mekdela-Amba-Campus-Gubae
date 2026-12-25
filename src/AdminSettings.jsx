@@ -72,6 +72,12 @@ export default function AdminSettings({ onUserUpdated }) {
   const [statusSaving, setStatusSaving] = useState(false);
   const [statusNotice, setStatusNotice] = useState('');
   const [confirmStatus, setConfirmStatus] = useState(null);
+  const [socialLinks, setSocialLinks] = useState({ telegram: '', youtube: '', whatsapp: '', facebook: '', linkedin: '' });
+  const [socialLinksSaved, setSocialLinksSaved] = useState({ telegram: '', youtube: '', whatsapp: '', facebook: '', linkedin: '' });
+  const [socialLinksLoading, setSocialLinksLoading] = useState(true);
+  const [socialLinksSaving, setSocialLinksSaving] = useState(false);
+  const [socialLinksError, setSocialLinksError] = useState('');
+  const [socialLinksNotice, setSocialLinksNotice] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -102,8 +108,36 @@ export default function AdminSettings({ onUserUpdated }) {
       .finally(() => {
         if (!controller.signal.aborted) setStatusLoading(false);
       });
+    api.adminSocialLinks(controller.signal)
+      .then((links) => {
+        if (controller.signal.aborted) return;
+        const next = { telegram: '', youtube: '', whatsapp: '', facebook: '', linkedin: '', ...links };
+        setSocialLinks(next);
+        setSocialLinksSaved(next);
+      })
+      .catch((error) => {
+        if (error?.name !== 'AbortError') setSocialLinksError(error?.message || 'Unable to load social links.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSocialLinksLoading(false);
+      });
     return () => controller.abort();
   }, []);
+
+  async function saveSocialLinks() {
+    setSocialLinksSaving(true);
+    setSocialLinksError('');
+    setSocialLinksNotice('');
+    try {
+      await api.updateAdminSocialLinks(socialLinks);
+      setSocialLinksSaved(socialLinks);
+      setSocialLinksNotice('Social links updated.');
+    } catch (error) {
+      setSocialLinksError(error?.message || 'Unable to update social links.');
+    } finally {
+      setSocialLinksSaving(false);
+    }
+  }
 
   async function saveAccount(event) {
     event.preventDefault();
@@ -374,6 +408,26 @@ export default function AdminSettings({ onUserUpdated }) {
             <div className="admin-settings-actions">
               <button type="button" className="admin-secondary" onClick={cancelSystemStatus} disabled={statusSaving}>{t('Cancel')}</button>
               <button type="button" className="admin-primary" onClick={() => saveSystemStatus()} disabled={statusSaving || Boolean(statusError) || (statusDraft.isOpen === statusSaved.isOpen && statusDraft.closedMessage === statusSaved.closedMessage)}>{statusSaving ? t('Saving…') : t('Save Changes')}</button>
+            </div>
+          </div>}
+      </section>
+
+      <section className="admin-settings-section" aria-labelledby="admin-social-links-title">
+        <header><h2 id="admin-social-links-title">{t('Social Media Links')}</h2></header>
+        {socialLinksNotice && <p className="admin-settings-notice success" role="status">{t(socialLinksNotice)}</p>}
+        {socialLinksError && <p className="admin-settings-error" role="alert">{t(socialLinksError)}</p>}
+        {socialLinksLoading
+          ? <p className="admin-settings-loading"><span className="admin-spinner small" /> {t('Loading…')}</p>
+          : <div className="admin-settings-form">
+            {['telegram', 'youtube', 'whatsapp', 'facebook', 'linkedin'].map((platform) => (
+              <label className="admin-settings-field" key={platform}>
+                <span>{t(platform.charAt(0).toUpperCase() + platform.slice(1))}</span>
+                <input type="url" value={socialLinks[platform]} onChange={(event) => setSocialLinks((current) => ({ ...current, [platform]: event.target.value }))} placeholder={`https://${platform === 'linkedin' ? 'linkedin.com/company' : platform + '.com'}/...`} />
+              </label>
+            ))}
+            <div className="admin-settings-actions">
+              <button type="button" className="admin-secondary" onClick={() => setSocialLinks(socialLinksSaved)} disabled={socialLinksSaving}>{t('Cancel')}</button>
+              <button type="button" className="admin-primary" onClick={saveSocialLinks} disabled={socialLinksSaving || JSON.stringify(socialLinks) === JSON.stringify(socialLinksSaved)}>{socialLinksSaving ? t('Saving…') : t('Save Changes')}</button>
             </div>
           </div>}
       </section>

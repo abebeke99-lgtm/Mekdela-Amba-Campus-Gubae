@@ -1,0 +1,27 @@
+.social-media-marquee { width: 242px; min-width: 242px; overflow-x: hidden; overflow-y: visible; padding: 8px 0; scrollbar-width: none; }
+.social-media-marquee::-webkit-scrollbar { display: none; height: 0; }
+.social-media-static { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; overflow-x: auto; padding: 4px 0; scrollbar-width: thin; }
+.social-media-track { display: flex; width: max-content; animation: social-marquee 24s linear infinite; will-change: transform; }
+.social-media-marquee:hover .social-media-track { animation-play-state: paused; }
+.social-media-copy { display: flex; width: 242px; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; flex: 0 0 242px; box-sizing: border-box; }
+.social-media-link { position: relative; display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 50%; color: #fff; background-color: #64748b; background-image: none; text-decoration: none; transition: transform .18s ease, filter .18s ease, box-shadow .18s ease; }
+.social-media-link svg { width: 18px; height: 18px; }
+.social-media-link:hover { transform: scale(1.12); filter: brightness(1.08); box-shadow: 0 0 12px rgb(255 255 255 / 55%), 0 3px 10px rgb(15 23 42 / 24%); }
+.social-media-link.telegram { background-color: #0088CC; background-image: none; }
+.social-media-link.youtube { background-color: #FF0000; background-image: none; }
+.social-media-link.whatsapp { background-color: #25D366; background-image: none; }
+.social-media-link.facebook { background-color: #1877F2; background-image: none; }
+.social-media-link.linkedin { background-color: #0A66C2; background-image: none; }
+.social-media-link.unconfigured { cursor: not-allowed; opacity: .72; }
+.social-media-link.unconfigured:hover { transform: none; box-shadow: none; }
+@keyframes social-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-242px); }
+}
+.social-media-tooltip { position: absolute; z-index: 30; bottom: calc(100% + 7px); left: 50%; padding: 4px 7px; border-radius: 5px; color: #fff; background: #0f172a; font-size: 10px; opacity: 0; pointer-events: none; transform: translate(-50%, 4px); transition: opacity .15s ease, transform .15s ease; white-space: nowrap; }
+.social-media-link:hover .social-media-tooltip,
+.social-media-link:focus-visible .social-media-tooltip { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { .social-media-track { animation: none; } }
+@media (max-width: 600px) {
+  .social-media-marquee { width: 242px; min-width: 242px; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+}

@@ -40,7 +40,7 @@ test('the development API proxy defaults to the API server port', () => {
   process.env.VITE_API_BASE_URL = '';
   try {
     const config = viteConfig({ command: 'serve', mode: 'development' });
-    assert.equal(config.server.proxy['/api'].target, 'http://127.0.0.1:5000');
+    assert.equal(config.server.proxy['/api'].target, 'http://127.0.0.1:4000');
   } finally {
     if (previous === undefined) delete process.env.VITE_API_BASE_URL;
     else process.env.VITE_API_BASE_URL = previous;

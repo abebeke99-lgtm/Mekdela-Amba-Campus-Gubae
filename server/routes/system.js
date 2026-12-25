@@ -20,7 +20,7 @@ export async function healthCheck(_request, response) {
 
 router.get('/system/status', async (_request, response) => {
   const systemStatus = await readSystemStatus(requirePool());
-  response.json({ status: 'ok', database: 'connected', systemStatus });
+  response.json({ status: 'ok', database: 'connected', systemStatus, socialLinks: systemStatus.socialLinks });
 });
 
 router.get('/health', healthCheck);

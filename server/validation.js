@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { HttpError } from './errors.js';
 import { YEAR_LEVELS } from '../shared/yearLevels.js';
+import { birthYearRange as getBirthYearRange } from '../shared/ethiopianCalendar.js';
 
 const name = z.string().trim().min(1).max(80);
 const nameValidationError = 'Enter your name using letters only.';
@@ -17,6 +18,28 @@ const optionalRegistrationName = z.preprocess(
     .optional(),
 );
 const studentNameCharacters = /^[\p{L}\p{M} '\u2019-]+$/u;
+const spiritualNameCharacters = /^[\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]+$/u;
+const spiritualNameRequiredError = 'Spiritual name is required.';
+const spiritualNameCharactersError = 'Spiritual name must use Amharic (Ethiopic) or English letters.';
+const spiritualName = z.string({ error: spiritualNameRequiredError }).trim()
+  .min(2, 'Spiritual name must be at least 2 characters.')
+  .max(100, 'Spiritual name must be 100 characters or fewer.')
+  .regex(spiritualNameCharacters, spiritualNameCharactersError);
+const allowedBirthYearRange = getBirthYearRange();
+const birthYearRequiredError = 'Birth Year (E.C.) is required.';
+const birthYear = z.number({ error: birthYearRequiredError }).int('Birth Year (E.C.) must be an integer.')
+  .refine(
+    (value) => value >= allowedBirthYearRange.minimum && value <= allowedBirthYearRange.maximum,
+    `Birth Year (E.C.) must be between ${allowedBirthYearRange.minimum} and ${allowedBirthYearRange.maximum}.`,
+  );
+const optionalSpiritualName = z.preprocess(
+  (value) => typeof value === 'string' && value.trim() === '' ? null : value,
+  spiritualName.nullable().optional(),
+);
+const optionalBirthYear = z.preprocess(
+  (value) => value === '' || value === null ? null : value,
+  birthYear.nullable().optional(),
+);
 const studentName = z.string().trim()
   .refine((value) => Array.from(value).length >= 2, 'Name must be at least 2 characters.')
   .refine((value) => Array.from(value).length <= 50, 'Name must be at most 50 characters.')
@@ -96,6 +119,8 @@ const studentCreateFields = {
   firstName: registrationName,
   middleName: registrationName,
   lastName: registrationName,
+  spiritualName,
+  birthYear,
   email,
   phoneNumber: localMobilePhone,
   departmentId: uuid,
@@ -131,6 +156,8 @@ export const managedAdminUpdateSchema = z.object({
   firstName: registrationName,
   middleName: registrationName,
   lastName: registrationName,
+  spiritualName: optionalSpiritualName,
+  birthYear: optionalBirthYear,
   email,
   phoneNumber: localMobilePhone,
   gender,
@@ -145,6 +172,8 @@ export const publicStudentRegistrationSchema = z.object({
   firstName: registrationName,
   middleName: registrationName,
   lastName: registrationName,
+  spiritualName,
+  birthYear,
   email: requiredEmail,
   phoneNumber: localMobilePhone,
   departmentId: uuid,
@@ -160,6 +189,8 @@ const studentUpdateFields = {
   firstName: registrationName,
   middleName: registrationName,
   lastName: registrationName,
+  spiritualName: optionalSpiritualName,
+  birthYear: optionalBirthYear,
   email,
   phoneNumber: localMobilePhone,
   departmentId: uuid,
@@ -189,6 +220,8 @@ export const studentSelfUpdateSchema = z.object({
   firstName: registrationName,
   middleName: optionalRegistrationName,
   lastName: registrationName,
+  spiritualName: optionalSpiritualName,
+  birthYear: optionalBirthYear,
   email,
   mobileNumber: localMobilePhone,
   gender: z.preprocess(
@@ -206,7 +239,9 @@ export const contactMessageSchema = z.object({
     .min(2, nameValidationError)
     .max(120, 'Full name must be 120 characters or fewer.')
     .regex(nameCharacters, nameValidationError),
-  mobilePhone: localMobilePhone,
+  mobilePhone: z.string({ error: 'Enter 10 digits starting with 09 or 07.' })
+    .trim()
+    .regex(/^(09[0-9]{8}|\+2519[0-9]{8})$/, 'Enter 10 digits starting with 09 or 07.'),
   email: z.string().trim()
     .min(1, 'Enter your email address.')
     .email('Enter a valid email address.')
@@ -215,10 +250,19 @@ export const contactMessageSchema = z.object({
     .min(1, 'Enter a message.')
     .max(4000, 'Message must be 4000 characters or fewer.'),
   website: z.string().trim().max(200).optional(),
+  captchaToken: z.string().trim().min(1).optional(),
+  phoneVerificationToken: z.string().trim().min(1).optional(),
+  emailVerificationToken: z.string().trim().min(1).optional(),
 }).strict();
 export const contactMessageListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  search: z.string().trim().max(100).default(''),
+  status: z.enum(['New', 'Read', 'Replied', 'Archived']).optional(),
+}).strict();
+
+export const contactMessageStatusSchema = z.object({
+  messageStatus: z.enum(['New', 'Read', 'Replied', 'Archived']),
 }).strict();
 export const referenceNameSchema = z.object({ name }).strict();
 export const departmentCreateSchema = z.object({
@@ -240,7 +284,7 @@ export const studentListQuerySchema = z.object({
   departmentId: uuid.optional(),
   yearLevel: yearLevel.optional(),
   gender: gender.optional(),
-  sortBy: z.enum(['registrationDate', 'firstName', 'middleName', 'lastName', 'email', 'phoneNumber', 'gender', 'department', 'yearLevel', 'region', 'zone', 'woreda', 'status']).default('registrationDate'),
+  sortBy: z.enum(['registrationDate', 'firstName', 'middleName', 'lastName', 'spiritualName', 'birthYear', 'email', 'phoneNumber', 'gender', 'department', 'yearLevel', 'region', 'zone', 'woreda', 'status']).default('registrationDate'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 }).strict();
 export const adminUserListQuerySchema = z.object({

@@ -1,8 +1,8 @@
 import {
   AlignmentType,
+  BorderStyle,
   Document,
   Footer,
-  HeadingLevel,
   PageNumber,
   PageOrientation,
   Packer,
@@ -10,8 +10,10 @@ import {
   Run,
   Table,
   TableCell,
+  TableLayoutType,
   TextRun,
   TableRow,
+  VerticalAlignTable,
   WidthType,
 } from 'docx';
 import { strToU8, zipSync } from 'fflate';
@@ -29,42 +31,49 @@ function saveBlob(blob, filename) {
 }
 
 function departmentName(student) {
-  return student.department?.name || student.departmentName || 'N/A';
+  return student.department?.name || student.departmentName || '-';
 }
 
 function locationName(student, key) {
-  return student[key]?.name || student[`${key}Name`] || 'N/A';
-}
-
-function studentFullName(student) {
-  return [student.firstName, student.middleName, student.lastName]
-    .filter(Boolean)
-    .join(' ')
-    .trim() || 'N/A';
+  return student[key]?.name || student[`${key}Name`] || '-';
 }
 
 function studentExportValues(student, index) {
+  const valueOrDash = (value) => value == null || value === '' ? '-' : value;
   return [
     index + 1,
-    studentFullName(student),
-    student.firstName || 'N/A',
-    student.middleName || 'N/A',
-    student.lastName || 'N/A',
-    student.email || 'N/A',
-    student.phoneNumber || 'N/A',
-    genderLabel(student.gender) === 'Not provided' ? 'N/A' : genderLabel(student.gender),
+    valueOrDash(student.firstName),
+    valueOrDash(student.middleName),
+    valueOrDash(student.lastName),
+    valueOrDash(student.spiritualName),
+    valueOrDash(student.birthYear),
+    valueOrDash(student.email),
+    valueOrDash(student.phoneNumber),
+    genderLabel(student.gender) === 'Not provided' ? '-' : genderLabel(student.gender),
     departmentName(student),
-    student.yearLevel || 'N/A',
+    valueOrDash(student.yearLevel),
     locationName(student, 'region'),
     locationName(student, 'zone'),
     locationName(student, 'woreda'),
   ];
 }
 
-const STUDENT_EXPORT_HEADERS = [
-  'No.', 'Full Name', 'First Name', 'Middle Name', 'Last Name', 'Email', 'Mobile Number', 'Gender',
+const STUDENT_EXPORT_HEADERS_EN = [
+  'No.', 'First Name', 'Middle Name', 'Last Name',
+  'Spiritual Name', 'Birth Year (E.C.)',
+  'Email', 'Mobile Number', 'Gender',
   'Department', 'Year Level', 'Region', 'Zone', 'Woreda',
 ];
+
+function studentExportHeaders(language = 'en') {
+  if (language !== 'am') return [...STUDENT_EXPORT_HEADERS_EN];
+  return [
+    'ቁ.', 'ስም', 'የአባት ስም', 'የአያት ስም',
+    'መንፈሳዊ ስም', 'የትውልድ ዓመት (ዓ.ም)',
+    'ኢሜይል', 'ሞባይል ቁጥር', 'ጾታ',
+    'Department', 'Year Level', 'Region', 'Zone', 'Woreda',
+  ];
+}
 
 function isRegistered(student) {
   const status = String(student.registrationStatus || '').toLowerCase().replaceAll('_', ' ');
@@ -80,43 +89,97 @@ function countBy(students, getName) {
   return [...counts.entries()].sort(([first], [second]) => first.localeCompare(second));
 }
 
-function cell(value, header = false) {
+function wordCell(value, header = false, rowIndex = 0) {
+  const border = {
+    style: BorderStyle.SINGLE,
+    size: 4,
+    color: '7A8798',
+  };
   return new TableCell({
+    borders: { top: border, bottom: border, left: border, right: border },
     children: [new Paragraph({
+      alignment: AlignmentType.CENTER,
       children: [new TextRun({
         text: String(value ?? 'N/A'),
         bold: header,
         color: header ? 'FFFFFF' : '1E293B',
-        size: 14,
+        font: 'Arial',
+        size: header ? 18 : 16,
       })],
       spacing: { before: 0, after: 0 },
     })],
-    shading: header ? { fill: '17365D' } : undefined,
-    verticalAlign: 'center',
+    margins: { top: 70, bottom: 70, left: 55, right: 55 },
+    shading: header ? { fill: '17365D' } : rowIndex % 2 ? { fill: 'EEF3F8' } : { fill: 'FFFFFF' },
+    verticalAlign: VerticalAlignTable.CENTER,
   });
 }
 
-export async function createStudentsWordBlob(students, departmentLabel) {
+const WORD_HEADERS = [
+  'No.',
+  'First Name',
+  'Middle Name',
+  'Last Name',
+  'Spiritual Name',
+  'Birth Year (E.C.)',
+  'Email',
+  'Mobile Number',
+  'Gender',
+  'Department',
+  'Year Level',
+  'Region',
+  'Zone',
+  'Woreda',
+];
+
+function wordExportValues(student, index) {
+  const dash = (value) => value == null || value === '' ? '-' : value;
+  return [
+    index + 1,
+    dash(student.firstName),
+    dash(student.middleName),
+    dash(student.lastName),
+    dash(student.spiritualName),
+    dash(student.birthYear),
+    dash(student.email),
+    dash(student.phoneNumber),
+    dash(genderLabel(student.gender) === 'Not provided' ? null : genderLabel(student.gender)),
+    dash(departmentName(student) === 'N/A' ? null : departmentName(student)),
+    dash(student.yearLevel),
+    dash(locationName(student, 'region') === 'N/A' ? null : locationName(student, 'region')),
+    dash(locationName(student, 'zone') === 'N/A' ? null : locationName(student, 'zone')),
+    dash(locationName(student, 'woreda') === 'N/A' ? null : locationName(student, 'woreda')),
+  ];
+}
+
+export async function createStudentsWordBlob(students, departmentLabel, language = 'en', filters = {}) {
   const printDate = new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date());
-  const wordColumnWidths = [420, 1600, 1150, 1150, 1150, 1750, 1300, 700, 1400, 1000, 1050, 1050, 1050];
-  const contentWidth = 16838 - (360 * 2);
+  const wordHeaders = language === 'am'
+    ? ['No.', 'ስም', 'የአባት ስም', 'የአያት ስም', 'መንፈሳዊ ስም', 'የትውልድ ዓመት (ዓ.ም)', 'ኢሜይል', 'ሞባይል ቁጥር', 'ጾታ', 'Department', 'Year Level', 'Region', 'Zone', 'Woreda']
+    : WORD_HEADERS;
+  const wordColumnWidths = [450, 1150, 1150, 1150, 1250, 850, 1900, 1050, 700, 1350, 950, 950, 950, 950];
+  const contentWidth = 16838 - (576 + 576);
   const widthScale = contentWidth / wordColumnWidths.reduce((total, width) => total + width, 0);
   const rows = [
     new TableRow({
       tableHeader: true,
-      children: STUDENT_EXPORT_HEADERS.map((label) => cell(label, true)),
+      children: wordHeaders.map((label) => wordCell(label, true)),
     }),
     ...students.map((student, index) => new TableRow({
-      children: studentExportValues(student, index).map((value) => cell(value)),
+      children: wordExportValues(student, index).map((value) => wordCell(value, false, index)),
     })),
   ];
+  const filterLines = [
+    departmentLabel ? `Selected Department: ${departmentLabel}` : null,
+    filters.yearLevel ? `Selected Year Level: ${filters.yearLevel}` : null,
+    filters.gender ? `Selected Gender: ${genderLabel(filters.gender)}` : null,
+  ].filter(Boolean);
 
   const documentFile = new Document({
     sections: [{
       properties: {
         page: {
-          size: { width: 16838, height: 11906, orientation: PageOrientation.LANDSCAPE },
-          margin: { top: 420, right: 360, bottom: 600, left: 360, header: 180, footer: 240 },
+          size: { width: 11906, height: 16838, orientation: PageOrientation.LANDSCAPE },
+          margin: { top: 576, right: 576, bottom: 576, left: 576, header: 180, footer: 240 },
         },
       },
       footers: {
@@ -134,18 +197,31 @@ export async function createStudentsWordBlob(students, departmentLabel) {
       },
       children: [
         new Paragraph({
-          text: 'Student Information',
-          heading: HeadingLevel.HEADING_1,
+          children: [new TextRun({ text: 'MEKDELA AMBA CAMPUS GUBAE', bold: true, font: 'Arial', size: 28 })],
           alignment: AlignmentType.CENTER,
+          spacing: { after: 60 },
         }),
         new Paragraph({
-          text: `${departmentLabel || 'All Departments'} · Print date: ${printDate}`,
+          children: [new TextRun({ text: 'STUDENT INFORMATION REPORT', bold: true, font: 'Arial', size: 24 })],
           alignment: AlignmentType.CENTER,
           spacing: { after: 180 },
         }),
+        new Paragraph({
+          children: [new TextRun({ text: `Export Date: ${printDate}`, font: 'Arial', size: 18 })],
+          spacing: { after: 60 },
+        }),
+        new Paragraph({
+          children: [new TextRun({ text: `Total Number of Students: ${students.length}`, font: 'Arial', size: 18 })],
+          spacing: { after: 60 },
+        }),
+        ...filterLines.map((line) => new Paragraph({
+          children: [new TextRun({ text: line, font: 'Arial', size: 18 })],
+          spacing: { after: 60 },
+        })),
         new Table({
           rows,
           width: { size: 100, type: WidthType.PERCENTAGE },
+          layout: TableLayoutType.FIXED,
           columnWidths: wordColumnWidths.map((width) => Math.round(width * widthScale)),
         }),
       ],
@@ -155,8 +231,16 @@ export async function createStudentsWordBlob(students, departmentLabel) {
   return Packer.toBlob(documentFile);
 }
 
-export async function exportStudentsToWord(students, departmentLabel) {
-  saveBlob(await createStudentsWordBlob(students, departmentLabel), 'mekdela-student-information.docx');
+function reportDateStamp() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export async function exportStudentsToWord(students, departmentLabel, language = 'en', filters = {}) {
+  saveBlob(await createStudentsWordBlob(students, departmentLabel, language, filters), `Mekdela_Student_Information_${reportDateStamp()}.docx`);
 }
 
 function xmlEscape(value) {
@@ -187,12 +271,12 @@ function worksheetCell(value, address, style) {
   return `<c r="${address}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`;
 }
 
-function worksheetXml({ rows, widths, headerRow, freezeRow }) {
+function worksheetXml({ rows, widths, headerRow, freezeRow, mergeTitleRow = false }) {
   const lastColumn = columnName(widths.length - 1);
   const lastRow = Math.max(rows.length, 1);
   const rowXml = rows.map((cells, rowIndex) => {
     const rowNumber = rowIndex + 1;
-    const style = rowNumber === 1 ? 3 : rowNumber === headerRow ? 1 : 2;
+    const style = rowNumber === headerRow ? 1 : rowNumber === 1 ? 3 : 2;
     const cellsXml = cells.map((value, columnIndex) => (
       value == null || value === ''
         ? ''
@@ -204,11 +288,13 @@ function worksheetXml({ rows, widths, headerRow, freezeRow }) {
   const filter = headerRow
     ? `<autoFilter ref="A${headerRow}:${lastColumn}${lastRow}"/>`
     : '';
-  const merge = `<mergeCells count="1"><mergeCell ref="A1:${lastColumn}1"/></mergeCells>`;
   const pane = freezeRow
     ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${freezeRow - 1}" topLeftCell="A${freezeRow}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A${freezeRow}" sqref="A${freezeRow}"/></sheetView></sheetViews>`
     : '<sheetViews><sheetView workbookViewId="0"/></sheetViews>';
   const columns = widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join('');
+  const merge = mergeTitleRow
+    ? `<mergeCells count="1"><mergeCell ref="A1:${lastColumn}1"/></mergeCells>`
+    : '';
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <dimension ref="A1:${lastColumn}${lastRow}"/>
@@ -255,24 +341,15 @@ function studentCells(student, index) {
   return studentExportValues(student, index);
 }
 
-function createStudentWorkbookSheets(students, departmentLabel) {
-  const exportDate = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeStyle: 'short' }).format(new Date());
-  const studentHeaders = STUDENT_EXPORT_HEADERS;
+function createStudentWorkbookSheets(students, departmentLabel, language = 'en') {
+  const studentHeaders = studentExportHeaders(language);
   const studentRows = [
     ['Student Information'],
-    [`Department filter: ${departmentLabel || 'All Departments'}`],
-    [`Export date: ${exportDate}`],
-    ['Total students', students.length],
-    [],
     studentHeaders,
     ...students.map(studentCells),
   ];
   const registeredTotal = students.filter(isRegistered).length;
   const summaryRows = [
-    ['Student Registration Summary'],
-    [`Department filter: ${departmentLabel || 'All Departments'}`],
-    [`Export date: ${exportDate}`],
-    [],
     ['Metric', 'Category', 'Count'],
     ['Total students', 'All students', students.length],
     ['Registered students', 'Registered', registeredTotal],
@@ -284,21 +361,22 @@ function createStudentWorkbookSheets(students, departmentLabel) {
   return [
     worksheetXml({
       rows: studentRows,
-      widths: [8, 24, 18, 18, 18, 30, 19, 12, 24, 18, 20, 20, 20],
-      headerRow: 6,
-      freezeRow: 6,
+      widths: [8, 18, 18, 18, 24, 16, 30, 16, 12, 24, 18, 18, 18, 18],
+      headerRow: 2,
+      freezeRow: 3,
+      mergeTitleRow: true,
     }),
     worksheetXml({
       rows: summaryRows,
       widths: [24, 36, 14],
-      headerRow: 5,
-      freezeRow: 5,
+      headerRow: 1,
+      freezeRow: 2,
     }),
   ];
 }
 
-export function createStudentsExcelArchive(students, departmentLabel) {
-  const [studentsSheet, summarySheet] = createStudentWorkbookSheets(students, departmentLabel);
+export function createStudentsExcelArchive(students, departmentLabel, language = 'en') {
+  const [studentsSheet, summarySheet] = createStudentWorkbookSheets(students, departmentLabel, language);
   const files = {
     '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -316,7 +394,7 @@ export function createStudentsExcelArchive(students, departmentLabel) {
     'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>
-    <sheet name="Student List" sheetId="1" r:id="rId1"/>
+    <sheet name="Student Information" sheetId="1" r:id="rId1"/>
     <sheet name="Summary" sheetId="2" r:id="rId2"/>
   </sheets>
 </workbook>`,
@@ -341,19 +419,24 @@ function csvCell(value) {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
-export function createStudentsCsv(students) {
+export function createStudentsCsv(students, language = 'en') {
   const rows = [
-    STUDENT_EXPORT_HEADERS,
+    studentExportHeaders(language),
     ...students.map(studentExportValues),
   ];
   return `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
 }
 
-export function createStudentsPrintableHtml(students, departmentLabel) {
+export function createStudentsPrintableHtml(students, departmentLabel, language = 'en', filters = {}) {
   const printDate = new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date());
-  const columnWidths = [3, 10, 6, 6, 6, 12, 9, 5, 9, 7, 6, 6, 6];
+  const filterMetadata = [
+    departmentLabel ? `Selected Department: ${departmentLabel}` : null,
+    filters.yearLevel ? `Selected Year Level: ${filters.yearLevel}` : null,
+    filters.gender ? `Selected Gender: ${genderLabel(filters.gender)}` : null,
+  ].filter(Boolean).map((line) => `<p>${xmlEscape(line)}</p>`).join('');
+  const columnWidths = [3, 7, 7, 7, 9, 7, 16, 8, 5, 10, 8, 8, 8, 8];
   const totalColumnWidth = columnWidths.reduce((total, width) => total + width, 0);
-  const headerCells = STUDENT_EXPORT_HEADERS.map((label) => `<th scope="col">${xmlEscape(label)}</th>`).join('');
+  const headerCells = studentExportHeaders(language).map((label) => `<th scope="col">${xmlEscape(label)}</th>`).join('');
   const rows = students.map((student, index) => (
     `<tr>${studentExportValues(student, index).map((value) => (
       `<td title="${xmlEscape(value)}"><span>${xmlEscape(value)}</span></td>`
@@ -371,15 +454,15 @@ td{height:25px;padding:4px;border:1px solid #cbd5e1;text-align:left;vertical-ali
 td span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}tbody tr:nth-child(even){background:#f1f5f9}
 @page{size:landscape;margin:10mm 8mm 14mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:7pt Arial,sans-serif;color:#475569}}
 @media print{body{padding:0}tr{break-inside:avoid}}
-</style></head><body><header><h1>Student Information</h1><p>${xmlEscape(departmentLabel || 'All Departments')} · ${students.length} students · Print date: ${xmlEscape(printDate)}</p></header>
+</style></head><body><header><h1>MEKDELA AMBA CAMPUS GUBAE</h1><h2>STUDENT INFORMATION REPORT</h2><p>Export Date: ${xmlEscape(printDate)} · Total Number of Students: ${students.length}</p>${filterMetadata}</header>
 <table class="student-table"><colgroup>${colgroup}</colgroup><thead><tr>${headerCells}</tr></thead><tbody>${rows}</tbody></table></body></html>`;
 }
 
-export function printStudentsToPdf(students, departmentLabel) {
+export function printStudentsToPdf(students, departmentLabel, language = 'en', filters = {}) {
   const printWindow = window.open('', '_blank');
   if (!printWindow) throw new Error('Allow pop-ups to print or save this report as PDF.');
   printWindow.document.open();
-  printWindow.document.write(createStudentsPrintableHtml(students, departmentLabel));
+  printWindow.document.write(createStudentsPrintableHtml(students, departmentLabel, language, filters));
   printWindow.document.close();
   window.setTimeout(() => {
     printWindow.focus();
@@ -387,8 +470,8 @@ export function printStudentsToPdf(students, departmentLabel) {
   }, 300);
 }
 
-export function createStudentsSvg(students, departmentLabel) {
-  const widths = [55, 170, 120, 120, 120, 210, 135, 85, 180, 120, 125, 125, 125];
+export function createStudentsSvg(students, departmentLabel, language = 'en') {
+  const widths = [55, 120, 120, 120, 150, 95, 230, 130, 85, 160, 120, 120, 120, 120];
   const width = widths.reduce((total, columnWidth) => total + columnWidth, 0) + 60;
   const tableX = 30;
   const titleY = 38;
@@ -399,7 +482,7 @@ export function createStudentsSvg(students, departmentLabel) {
   const printDate = new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date());
   const subtitle = `${departmentLabel || 'All Departments'} · ${students.length} students · Print date: ${printDate}`;
   let x = tableX;
-  const header = STUDENT_EXPORT_HEADERS.map((label, index) => {
+  const header = studentExportHeaders(language).map((label, index) => {
     const columnWidth = widths[index];
     const cell = `<rect x="${x}" y="${tableY}" width="${columnWidth}" height="${headerHeight}" fill="#17365d" stroke="#fff"/>
       <text x="${x + 6}" y="${tableY + 24}" fill="#fff" font-size="10" font-weight="700">${xmlEscape(label)}</text>`;
@@ -435,19 +518,19 @@ function truncateSvgText(value, width) {
   return characters.length > limit ? `${characters.slice(0, limit - 1).join('')}…` : String(value);
 }
 
-export function exportStudentsToExcel(students, departmentLabel) {
-  const archive = createStudentsExcelArchive(students, departmentLabel);
+export function exportStudentsToExcel(students, departmentLabel, language = 'en') {
+  const archive = createStudentsExcelArchive(students, departmentLabel, language);
   saveBlob(new Blob([archive], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  }), 'mekdela-student-information.xlsx');
+  }), `Mekdela_Student_Information_${reportDateStamp()}.xlsx`);
 }
 
-export function exportStudentsToCsv(students) {
-  saveBlob(new Blob([createStudentsCsv(students)], { type: 'text/csv;charset=utf-8' }), 'mekdela-student-information.csv');
+export function exportStudentsToCsv(students, _departmentLabel, language = 'en') {
+  saveBlob(new Blob([createStudentsCsv(students, language)], { type: 'text/csv;charset=utf-8' }), `Mekdela_Student_Information_${reportDateStamp()}.csv`);
 }
 
-export function exportStudentsToSvg(students, departmentLabel) {
-  saveBlob(new Blob([createStudentsSvg(students, departmentLabel)], {
+export function exportStudentsToSvg(students, departmentLabel, language = 'en') {
+  saveBlob(new Blob([createStudentsSvg(students, departmentLabel, language)], {
     type: 'image/svg+xml;charset=utf-8',
-  }), 'mekdela-student-information.svg');
+  }), `Mekdela_Student_Information_${reportDateStamp()}.svg`);
 }

@@ -24,9 +24,7 @@ import './admin-user-management.css';
 const PAGE_SIZE = 10;
 
 const SORTABLE_COLUMNS = [
-  ['firstName', 'First Name'],
-  ['lastName', 'Last Name'],
-  ['username', 'Username'],
+  ['fullName', 'Full Name', 'firstName'],
   ['phoneNumber', 'Phone Number'],
   ['gender', 'Gender'],
   ['department', 'Department'],
@@ -156,10 +154,12 @@ export default function AdminUserManagement({
   }
 
   function sort(column) {
-    if (!SORTABLE_COLUMNS.some(([key]) => key === column)) return;
-    if (sortBy === column) setSortOrder((value) => (value === 'asc' ? 'desc' : 'asc'));
+    const selected = SORTABLE_COLUMNS.find(([key]) => key === column);
+    if (!selected) return;
+    const apiColumn = selected[2] || selected[0];
+    if (sortBy === apiColumn) setSortOrder((value) => (value === 'asc' ? 'desc' : 'asc'));
     else {
-      setSortBy(column);
+      setSortBy(apiColumn);
       setSortOrder('asc');
     }
     setPage(1);
@@ -309,13 +309,13 @@ export default function AdminUserManagement({
           <table className="admin-users-table">
             <thead>
               <tr>
-                {SORTABLE_COLUMNS.map(([column, label]) => <SortHeader key={column} column={column} label={label} sortBy={sortBy} sortOrder={sortOrder} onSort={sort} />)}
+                {SORTABLE_COLUMNS.map(([column, label, apiColumn = column]) => <SortHeader key={column} column={column} label={label} sortBy={sortBy === apiColumn ? column : sortBy} sortOrder={sortOrder} onSort={sort} />)}
                 <th>{t('Actions')}</th>
               </tr>
             </thead>
             <tbody>
-              {loading && users.length === 0 && <tr><td colSpan="10" className="admin-users-message"><span className="admin-spinner small" />{t('Loading users…')}</td></tr>}
-              {!loading && !error && users.length === 0 && <tr><td colSpan="10" className="admin-users-empty"><Users size={22} /><strong>{t('No users found')}</strong><span>{t('Try changing the search or filters.')}</span></td></tr>}
+              {loading && users.length === 0 && <tr><td colSpan="9" className="admin-users-message"><span className="admin-spinner small" />{t('Loading users…')}</td></tr>}
+              {!loading && !error && users.length === 0 && <tr><td colSpan="9" className="admin-users-empty"><Users size={22} /><strong>{t('No users found')}</strong><span>{t('Try changing the search or filters.')}</span></td></tr>}
               {users.map((user) => {
                 const key = `${user.role}:${user.id}`;
                 const busy = Boolean(pendingAction);
@@ -337,9 +337,7 @@ export default function AdminUserManagement({
                 const editDescription = user.role === 'student' ? 'Edit this student record.' : 'Edit this administrator profile.';
                 return (
                   <tr key={key}>
-                    <td><UserValue value={user.firstName} /></td>
-                    <td><UserValue value={user.lastName} /></td>
-                    <td><UserValue value={user.username} /></td>
+                    <td><UserValue value={[user.firstName, user.lastName].filter(Boolean).join(' ') || null} /></td>
                     <td><UserValue value={user.phoneNumber} /></td>
                     <td><UserValue value={t(genderLabel(user.gender))} /></td>
                     <td><UserValue value={user.department} /></td>
@@ -347,11 +345,12 @@ export default function AdminUserManagement({
                     <td><span className={`admin-user-status ${user.isActive ? 'active' : 'inactive'}`}>{t(user.isActive ? 'Active' : 'Inactive')}</span></td>
                     <td>{formatDate(user.registrationDate, language === 'am' ? 'am-ET' : 'en-US')}</td>
                     <td><div className="admin-user-actions">
-                      <button type="button" aria-label={t('View {type} for {name}', { type: t(user.role === 'student' ? 'student information' : 'administrator details'), name: displayName })} title={t(busy ? waitingTitle : viewDescription)} disabled={busy} onClick={() => viewUser(user)}><Eye size={15} /></button>
-                      <button type="button" aria-label={t('Edit {type} for {name}', { type: t(user.role === 'student' ? 'student record' : 'administrator profile'), name: displayName })} title={t(busy ? waitingTitle : editDescription)} disabled={busy} onClick={() => onEditUser(user)}><Pencil size={15} /></button>
-                      <button type="button" aria-label={t('{action} account for {name}', { action: t(user.isActive ? 'Deactivate' : 'Activate'), name: displayName })} title={t(statusTitle)} disabled={busy || statusDisabled} onClick={() => toggleUser(user)}>{user.isActive ? <UserX size={15} /> : <UserCheck size={15} />}</button>
-                      <button type="button" aria-label={t('Reset password for {name}', { name: displayName })} title={t(busy ? waitingTitle : 'Reset this account password.')} disabled={busy} onClick={() => openPasswordReset(user)}><RotateCcw size={15} /></button>
-                      <button type="button" className="delete" aria-label={t('Delete account for {name}', { name: displayName })} title={t(deleteTitle)} disabled={busy || isProtected} onClick={() => deleteUser(user)}><X size={15} /></button>
+                      <button type="button" aria-label={t('View {type} for {name}', { type: t(user.role === 'student' ? 'student information' : 'administrator details'), name: displayName })} title={t(busy ? waitingTitle : viewDescription)} disabled={busy} onClick={() => viewUser(user)}><Eye strokeWidth={2.6} /></button>
+                      <button type="button" aria-label={t('Edit {type} for {name}', { type: t(user.role === 'student' ? 'student record' : 'administrator profile'), name: displayName })} title={t(busy ? waitingTitle : editDescription)} disabled={busy} onClick={() => onEditUser(user)}><Pencil strokeWidth={2.6} /></button>
+                      <button type="button" aria-label={t('{action} account for {name}', { action: t(user.isActive ? 'Deactivate' : 'Activate'), name: displayName })} title={t(statusTitle)} disabled={busy || statusDisabled} onClick={() => toggleUser(user)}>{user.isActive ? <UserX strokeWidth={2.6} /> : <UserCheck strokeWidth={2.6} />}</button>
+                      <button type="button" aria-label={t('Reset password for {name}', { name: displayName })} title={t(busy ? waitingTitle : 'Reset this account password.')} disabled={busy} onClick={() => openPasswordReset(user)}><RotateCcw strokeWidth={2.6} /></button>
+                      <span className="admin-user-delete-separator" aria-hidden="true" />
+                      <button type="button" className="delete" aria-label={t('Delete account for {name}', { name: displayName })} title={t(deleteTitle)} disabled={busy || isProtected} onClick={() => deleteUser(user)}><X strokeWidth={2.8} /></button>
                     </div></td>
                   </tr>
                 );

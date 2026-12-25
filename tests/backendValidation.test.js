@@ -29,6 +29,8 @@ const validStudent = {
   firstName: 'Aster',
   middleName: 'Middle',
   lastName: 'Bekele',
+  spiritualName: 'ቅዱስ አስተር',
+  birthYear: 2000,
   phoneNumber: '0912345678',
   gender: 'M',
   departmentId: '4aee8dd5-11fa-4e16-a4dd-e682cfa79c40',
@@ -63,6 +65,8 @@ test('new passwords share the eight-character and bcrypt byte limits', () => {
     firstName: validStudent.firstName,
     middleName: validStudent.middleName,
     lastName: validStudent.lastName,
+    spiritualName: validStudent.spiritualName,
+    birthYear: validStudent.birthYear,
     email: 'student@example.test',
     phoneNumber: validStudent.phoneNumber,
     gender: validStudent.gender,
@@ -285,6 +289,8 @@ test('managed user creation defaults to student and only accepts the supported r
     firstName: validAdminStudent.firstName,
     middleName: validAdminStudent.middleName,
     lastName: validAdminStudent.lastName,
+    spiritualName: validAdminStudent.spiritualName,
+    birthYear: validAdminStudent.birthYear,
     email: validAdminStudent.email,
     phoneNumber: validAdminStudent.phoneNumber,
     gender: validAdminStudent.gender,
@@ -302,11 +308,13 @@ test('managed user creation defaults to student and only accepts the supported r
 });
 
 test('public registration accepts text location names but rejects IDs and role overrides', () => {
-  const { departmentId, password, firstName, lastName } = validStudent;
+  const { departmentId, password, firstName, lastName, spiritualName, birthYear } = validStudent;
   const registration = {
     firstName,
     middleName: 'Middle',
     lastName,
+    spiritualName,
+    birthYear,
     phoneNumber: '0912345678',
     email: '  student@example.test ',
     departmentId,

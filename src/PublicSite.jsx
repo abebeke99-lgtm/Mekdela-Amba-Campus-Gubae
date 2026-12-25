@@ -23,6 +23,7 @@ import {
 import { api } from './services/api.js';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import PreferenceControls from './components/PreferenceControls.jsx';
+import SocialMediaLinks from './components/SocialMediaLinks.jsx';
 import Footer from './components/Footer.jsx';
 import './public-site.css';
 
@@ -157,6 +158,14 @@ function HomeImageCarousel() {
 function Header({ page }) {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [socialLinks, setSocialLinks] = useState({});
+  useEffect(() => {
+    const controller = new AbortController();
+    api.systemStatus(controller.signal)
+      .then((payload) => setSocialLinks(payload?.socialLinks || payload?.systemStatus?.socialLinks || {}))
+      .catch(() => setSocialLinks({}));
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
     function closeOnEscape(event) {
       if (event.key === 'Escape') setMenuOpen(false);
@@ -173,6 +182,13 @@ function Header({ page }) {
 
   return (
     <header className="public-header">
+      <div className="public-header-top">
+        <div className="public-header-contact">
+          <a href="mailto:bekelea906@gmail.com"><Mail size={15} />bekelea906@gmail.com</a>
+          <a href="tel:+251986481821"><Phone size={15} />0986481821</a>
+        </div>
+        <SocialMediaLinks links={socialLinks} marquee />
+      </div>
       <div className="public-header-inner">
         <a className="public-brand" href="/" aria-label="Mekdela Amba Campus Gubae homepage">
           <span className="public-brand-mark"><GraduationCap size={25} /></span>
@@ -347,7 +363,31 @@ function ContactPage() {
   const [feedback, setFeedback] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
   const [sending, setSending] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState('');
   const submissionInProgress = useRef(false);
+  const captchaRef = useRef(null);
+
+  useEffect(() => {
+    const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
+    if (!siteKey) return undefined;
+    if (document.getElementById('recaptcha-script')) return undefined;
+    const script = document.createElement('script');
+    script.id = 'recaptcha-script';
+    script.src = 'https://www.google.com/recaptcha/api.js';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+      if (captchaRef.current && window.grecaptcha) {
+        window.grecaptcha.render(captchaRef.current, {
+          sitekey: siteKey,
+          callback: setCaptchaToken,
+          'expired-callback': () => setCaptchaToken(''),
+        });
+      }
+    };
+    document.head.append(script);
+    return undefined;
+  }, []);
 
   function fieldError(field) {
     const error = fieldErrors[field];
@@ -373,8 +413,8 @@ function ContactPage() {
     if (!/^[\p{L}\p{M} ]{2,}$/u.test(fullName.trim())) {
       localErrors.fullName = 'Enter your name using letters only.';
     } else if (fullName.trim().length > 120) localErrors.fullName = 'Full name must be 120 characters or fewer.';
-    if (!/^0[79][0-9]{8}$/.test(mobilePhone)) {
-      localErrors.mobilePhone = 'Enter 10 digits starting with 09 or 07.';
+    if (!/^(09[0-9]{8}|\+2519[0-9]{8})$/.test(mobilePhone)) {
+      localErrors.mobilePhone = 'Enter 09XXXXXXXX or +2519XXXXXXXX.';
     }
 
     if (!email.trim()) localErrors.email = 'Enter your email address.';
@@ -383,6 +423,7 @@ function ContactPage() {
 
     if (!message.trim()) localErrors.message = 'Enter a message.';
     else if (message.trim().length > 4000) localErrors.message = 'Message must be 4000 characters or fewer.';
+    if (!captchaToken) localErrors.captcha = 'Complete CAPTCHA verification.';
 
     if (Object.keys(localErrors).length) {
       setFieldErrors(localErrors);
@@ -401,6 +442,7 @@ function ContactPage() {
         email,
         message,
         website: String(data.get('contactVerification') || ''),
+        captchaToken,
       });
       setFeedback({ type: 'success', text: result.message });
       form.reset();
@@ -439,8 +481,8 @@ function ContactPage() {
               </label>
               <label>
                 {t('Mobile Phone')}
-                <input name="mobilePhone" type="tel" inputMode="numeric" autoComplete="tel" maxLength="10" required aria-invalid={Boolean(fieldError('mobilePhone'))} onChange={(event) => {
-                  event.target.value = event.target.value.replace(/[^0-9]/g, '').slice(0, 10);
+                <input name="mobilePhone" type="tel" inputMode="tel" autoComplete="tel" maxLength="13" required aria-invalid={Boolean(fieldError('mobilePhone'))} onChange={(event) => {
+                  event.target.value = event.target.value.replace(/[^0-9+]/g, '').slice(0, 13);
                   clearFieldError('mobilePhone');
                 }} />
                 {fieldError('mobilePhone') && <small className="contact-field-error">{t(fieldError('mobilePhone'))}</small>}
@@ -455,6 +497,8 @@ function ContactPage() {
                 <textarea name="message" rows="5" maxLength="4000" required aria-invalid={Boolean(fieldError('message'))} onChange={() => clearFieldError('message')} />
                 {fieldError('message') && <small className="contact-field-error">{t(fieldError('message'))}</small>}
               </label>
+              {import.meta.env.VITE_RECAPTCHA_SITE_KEY && <div ref={captchaRef} />}
+              {fieldError('captcha') && <small className="contact-field-error">{t(fieldError('captcha'))}</small>}
               <button className="public-button public-button-primary" type="submit" disabled={sending}>{sending ? t('Submitting…') : t('Send Message')} <Send size={16} /></button>
             </form>
           </section>

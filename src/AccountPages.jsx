@@ -11,6 +11,7 @@ import { subscribeToDepartmentUpdates } from './services/departmentEvents.js';
 import { passwordLengthError } from './utils/passwordValidation.js';
 import { GENDER_OPTIONS } from './utils/studentFields.js';
 import { YEAR_LEVELS } from '../shared/yearLevels.js';
+import { birthYearRange } from '../shared/ethiopianCalendar.js';
 import { translateText, useTranslation } from './i18n/TranslationProvider.jsx';
 import './account-pages.css';
 
@@ -244,6 +245,8 @@ export function RegistrationPage() {
     const firstName = String(values.firstName || '').trim();
     const middleName = String(values.middleName || '').trim();
     const lastName = String(values.lastName || '').trim();
+    const spiritualName = String(values.spiritualName || '').trim();
+    const birthYear = Number(values.birthYear);
     const email = String(values.email || '').trim();
     const phoneNumber = String(values.phoneNumber || '').trim();
     const gender = String(values.gender || '');
@@ -260,6 +263,13 @@ export function RegistrationPage() {
     else if (!/^[\p{L}\p{M} ]+$/u.test(lastName)) {
       nextErrors.lastName = 'Enter your name using letters only.';
     }
+    if (!spiritualName) nextErrors.spiritualName = 'Spiritual name is required.';
+    else if (Array.from(spiritualName).length < 2) nextErrors.spiritualName = 'Spiritual name must be at least 2 characters.';
+    else if (Array.from(spiritualName).length > 100) nextErrors.spiritualName = 'Spiritual name must be 100 characters or fewer.';
+    else if (!/^[\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]+$/u.test(spiritualName)) nextErrors.spiritualName = 'Spiritual name must use Amharic (Ethiopic) or English letters.';
+    const { minimum: minimumBirthYear, maximum: maximumBirthYear } = birthYearRange();
+    if (!Number.isInteger(birthYear) || String(values.birthYear || '').length !== 4) nextErrors.birthYear = 'Birth Year (E.C.) must be a 4-digit year.';
+    else if (birthYear < minimumBirthYear || birthYear > maximumBirthYear) nextErrors.birthYear = t('Birth Year (E.C.) must be between {minimum} and {maximum}.', { minimum: minimumBirthYear, maximum: maximumBirthYear });
     if (!email) nextErrors.email = 'Email is required.';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) nextErrors.email = 'Enter a valid email address.';
     if (!/^0[79][0-9]{8}$/.test(phoneNumber)) {
@@ -291,6 +301,8 @@ export function RegistrationPage() {
         firstName,
         middleName,
         lastName,
+        spiritualName,
+        birthYear,
         email: email || null,
         phoneNumber,
         gender,
@@ -350,6 +362,24 @@ export function RegistrationPage() {
             }} />
             {fieldErrors.lastName && <small className="account-field-error">{t(fieldErrors.lastName)}</small>}
           </label>
+          <div className="account-registration-new-fields">
+            <label>
+              <span>{t('Spiritual Name')}</span>
+              <input name="spiritualName" maxLength={100} required aria-invalid={Boolean(fieldErrors.spiritualName)} onChange={(event) => {
+                event.target.value = event.target.value.replace(/[^\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]/gu, '');
+                setFieldErrors((current) => ({ ...current, spiritualName: undefined }));
+              }} />
+              {fieldErrors.spiritualName && <small className="account-field-error">{t(fieldErrors.spiritualName)}</small>}
+            </label>
+            <label>
+              <span>{t('Birth Year (E.C.)')}</span>
+              <input name="birthYear" type="number" inputMode="numeric" min={birthYearRange().minimum} max={birthYearRange().maximum} step="1" required aria-invalid={Boolean(fieldErrors.birthYear)} onChange={(event) => {
+                event.target.value = event.target.value.replace(/[^0-9]/g, '').slice(0, 4);
+                setFieldErrors((current) => ({ ...current, birthYear: undefined }));
+              }} />
+              {fieldErrors.birthYear && <small className="account-field-error">{t(fieldErrors.birthYear)}</small>}
+            </label>
+          </div>
           <fieldset className="account-gender-field" aria-invalid={Boolean(fieldErrors.gender)} aria-describedby={fieldErrors.gender ? 'registration-gender-error' : undefined}>
             <legend>{t('Gender')}</legend>
             <div className="account-gender-options">
@@ -444,7 +474,6 @@ export function RegistrationPage() {
             <PasswordField
               name="password"
               label="Password"
-              language="am"
               autoComplete="new-password"
               minLength={8}
               required

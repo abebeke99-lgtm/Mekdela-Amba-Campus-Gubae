@@ -1,9 +1,20 @@
 import { GraduationCap } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
+import { api } from '../services/api.js';
+import SocialMediaLinks from './SocialMediaLinks.jsx';
 import './footer.css';
 
 export default function Footer({ signedIn = false }) {
   const { t } = useTranslation();
+  const [socialLinks, setSocialLinks] = useState({});
+  useEffect(() => {
+    const controller = new AbortController();
+    api.systemStatus(controller.signal)
+      .then((payload) => setSocialLinks(payload?.socialLinks || payload?.systemStatus?.socialLinks || {}))
+      .catch(() => setSocialLinks({}));
+    return () => controller.abort();
+  }, []);
 
   return (
     <footer className="site-footer">
@@ -40,9 +51,14 @@ export default function Footer({ signedIn = false }) {
           <p>{t('Phone')}: <a href="tel:+251986481821">0986481821</a></p>
         </div>
       </div>
+      {Object.values(socialLinks).some(Boolean) && (
+        <div className="site-footer-social">
+          <h2>{t('Social Media')}</h2>
+          <SocialMediaLinks links={socialLinks} />
+        </div>
+      )}
       <div className="site-footer-bottom">
-        <span>{t('© 2019 E.C. Mekdela Amba Campus Gubae')}</span>
-        <span>{t('Student Registration System | Developer: Bekele.A')}</span>
+        <span>{t('2019 E.C.')}</span>
       </div>
     </footer>
   );

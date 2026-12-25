@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import nodemailer from 'nodemailer';
 import { randomUUID } from 'node:crypto';
 import { currentSessionTokenHash, requireRole } from '../sessions.js';
 import { HttpError } from '../errors.js';
@@ -15,6 +16,7 @@ import {
   managedAdminUpdateSchema,
   managedUserCreateSchema,
   contactMessageListQuerySchema,
+  contactMessageStatusSchema,
   studentCreateSchema,
   studentListQuerySchema,
   studentUpdateSchema,
@@ -45,6 +47,7 @@ function buildUserListCte(adminYearLevelExpression) {
   return `WITH users AS (
   SELECT s.id, s.id AS "studentId", s.first_name AS "firstName", s.middle_name AS "middleName",
          s.last_name AS "lastName",
+         s.spiritual_name AS "spiritualName", s.birth_year AS "birthYear",
          s.username, s.phone_number AS "phoneNumber",
          d.name AS department, 'student'::text AS role,
          s.is_active AS "isActive", s.created_at AS "registrationDate",
@@ -61,6 +64,7 @@ function buildUserListCte(adminYearLevelExpression) {
   UNION ALL
   SELECT a.id, a.id AS "studentId", a.first_name AS "firstName",
          a.middle_name AS "middleName", a.last_name AS "lastName",
+         a.spiritual_name AS "spiritualName", a.birth_year AS "birthYear",
          a.username, a.phone_number AS "phoneNumber", d.name AS department,
          'admin'::text AS role, a.is_active AS "isActive",
          a.created_at AS "registrationDate",
@@ -96,6 +100,8 @@ const studentSortColumns = {
   firstName: 's.first_name',
   middleName: 's.middle_name',
   lastName: 's.last_name',
+  spiritualName: 's.spiritual_name',
+  birthYear: 's.birth_year',
   email: 's.email',
   phoneNumber: 's.phone_number',
   gender: 's.gender',
@@ -206,18 +212,71 @@ router.get('/admin/contact-messages', requireAdmin, async (request, response) =>
   const query = validate(contactMessageListQuerySchema, request.query);
   const database = routeDatabase();
   const offset = (query.page - 1) * query.pageSize;
+  const conditions = [];
+  const values = [];
+  if (query.search) {
+    values.push(`%${query.search}%`);
+    const index = values.length;
+    conditions.push(`(full_name ILIKE $${index} OR email ILIKE $${index} OR coalesce(mobile_phone, '') ILIKE $${index})`);
+  }
+  if (query.status) {
+    values.push(query.status);
+    conditions.push(`message_status = $${values.length}`);
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const [count, messages] = await Promise.all([
-    database.query('SELECT count(*)::int AS total FROM contact_messages'),
+    database.query(`SELECT count(*)::int AS total FROM contact_messages ${where}`, values),
     database.query(
       `SELECT id, full_name AS "fullName", mobile_phone AS "mobilePhone", email, message,
-              submitted_at AS "submittedAt"
-       FROM contact_messages
+              submitted_at AS "submittedAt", verification_status AS "verificationStatus",
+              phone_verified AS "phoneVerified", email_verified AS "emailVerified",
+              message_status AS "messageStatus"
+       FROM contact_messages ${where}
        ORDER BY submitted_at DESC, id DESC
-       LIMIT $1 OFFSET $2`,
-      [query.pageSize, offset],
+       LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+      [...values, query.pageSize, offset],
     ),
   ]);
-  response.json({ items: messages.rows, total: count.rows[0].total });
+  const unread = await database.query("SELECT count(*)::int AS total FROM contact_messages WHERE message_status = 'New'");
+  response.json({ items: messages.rows, total: count.rows[0].total, unread: unread.rows[0].total });
+});
+
+router.patch('/admin/contact-messages/:id/status', requireAdmin, async (request, response) => {
+  const id = idParam(request);
+  const status = validate(contactMessageStatusSchema, request.body);
+  await routeDatabase().query(
+    'UPDATE contact_messages SET message_status = $1, updated_at = now() WHERE id = $2',
+    [status.messageStatus, id],
+  );
+  response.status(204).end();
+});
+
+router.post('/admin/contact-messages/:id/reply', requireAdmin, async (request, response) => {
+  const id = idParam(request);
+  const message = String(request.body?.message || '').trim();
+  if (!message || message.length > 4000) throw new HttpError(400, 'Enter a reply of 4000 characters or fewer.');
+  const result = await routeDatabase().query('SELECT email FROM contact_messages WHERE id = $1', [id]);
+  if (!result.rowCount) throw new HttpError(404, 'Contact message not found.');
+  const env = process.env;
+  if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASSWORD || !env.SMTP_FROM) {
+    throw new HttpError(503, 'SMTP is not configured.');
+  }
+  const transporter = nodemailer.createTransport({
+    host: env.SMTP_HOST,
+    port: Number(env.SMTP_PORT),
+    secure: String(env.SMTP_SECURE || 'false').toLowerCase() === 'true',
+    auth: { user: env.SMTP_USER, pass: env.SMTP_PASSWORD },
+  });
+  await transporter.sendMail({ from: env.SMTP_FROM, to: result.rows[0].email, subject: 'Reply from Mekdela Amba Campus Gubae', text: message });
+  await routeDatabase().query("UPDATE contact_messages SET message_status = 'Replied', replied_at = now(), updated_at = now() WHERE id = $1", [id]);
+  response.json({ message: 'Reply sent.' });
+});
+
+router.delete('/admin/contact-messages/:id', requireAdmin, async (request, response) => {
+  const id = idParam(request);
+  const result = await routeDatabase().query('DELETE FROM contact_messages WHERE id = $1', [id]);
+  if (!result.rowCount) throw new HttpError(404, 'Contact message not found.');
+  response.status(204).end();
 });
 
 router.get('/admin/users/summary', requireAdmin, async (_request, response) => {
@@ -382,6 +441,30 @@ router.get('/admin/settings/system-status', requireAdmin, async (_request, respo
   response.json({ status });
 });
 
+router.get('/admin/settings/social-links', requireAdmin, async (_request, response) => {
+  const status = await readSystemStatus(routeDatabase());
+  response.json({ socialLinks: status.socialLinks });
+});
+
+router.put('/admin/settings/social-links', requireAdmin, async (request, response) => {
+  const socialLinks = request.body?.socialLinks || request.body;
+  const allowed = ['telegram', 'youtube', 'whatsapp', 'facebook', 'linkedin'];
+  const normalized = {};
+  for (const platform of allowed) {
+    const value = typeof socialLinks?.[platform] === 'string' ? socialLinks[platform].trim() : '';
+    if (value && !/^https?:\/\//i.test(value)) throw new HttpError(400, `${platform} link must use http or https.`);
+    normalized[platform] = value || null;
+  }
+  await routeDatabase().query(
+    `UPDATE system_settings
+     SET social_telegram = $1, social_youtube = $2, social_whatsapp = $3,
+         social_facebook = $4, social_linkedin = $5, updated_at = now()
+     WHERE id = 1`,
+    [normalized.telegram, normalized.youtube, normalized.whatsapp, normalized.facebook, normalized.linkedin],
+  );
+  response.json({ socialLinks: Object.fromEntries(Object.entries(normalized).map(([key, value]) => [key, value || ''])) });
+});
+
 router.put('/admin/settings/system-status', requireAdmin, async (request, response) => {
   const input = validate(adminSystemStatusSchema, request.body);
   const status = await transaction(async (client) => {
@@ -427,6 +510,7 @@ router.get('/admin/users', requireAdmin, async (request, response) => {
       coalesce("firstName", '') ILIKE $${position}
       OR coalesce("middleName", '') ILIKE $${position}
       OR coalesce("lastName", '') ILIKE $${position}
+      OR coalesce("spiritualName", '') ILIKE $${position}
       OR coalesce(username, '') ILIKE $${position}
       OR coalesce("phoneNumber", '') ILIKE $${position}
       OR coalesce(email, '') ILIKE $${position}
@@ -487,13 +571,13 @@ router.post('/admin/users', requireAdmin, async (request, response) => {
         const result = await client.query(
           `INSERT INTO admins
              (id, username, password_hash, first_name, middle_name, last_name,
-              email, phone_number, gender, year_level, department_id,
+              spiritual_name, birth_year, email, phone_number, gender, year_level, department_id,
               region_id, zone_id, woreda_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
            RETURNING id`,
           [
             id, username, passwordHash, input.firstName, input.middleName,
-            input.lastName, input.email ?? null, normalizePhone(input.phoneNumber),
+            input.lastName, input.spiritualName, input.birthYear, input.email ?? null, normalizePhone(input.phoneNumber),
             input.gender, input.yearLevel, input.departmentId, locations.regionId,
             locations.zoneId, locations.woredaId,
           ],
@@ -503,13 +587,13 @@ router.post('/admin/users', requireAdmin, async (request, response) => {
         const result = await client.query(
           `INSERT INTO students
              (id, username, password_hash, first_name, middle_name, last_name,
-              email, phone_number, gender, year_level, department_id,
+              spiritual_name, birth_year, email, phone_number, gender, year_level, department_id,
               region_id, zone_id, woreda_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
            RETURNING id`,
           [
             id, username, passwordHash, input.firstName, input.middleName,
-            input.lastName, identity.email, identity.phoneNumber, input.gender,
+            input.lastName, input.spiritualName, input.birthYear, identity.email, identity.phoneNumber, input.gender,
             input.yearLevel, input.departmentId, locations.regionId,
             locations.zoneId, locations.woredaId,
           ],
@@ -559,12 +643,15 @@ router.put('/admin/users/admin/:id', requireAdmin, async (request, response) => 
     await client.query(
       `UPDATE admins
        SET first_name = $1, middle_name = $2, last_name = $3,
-           email = $4, phone_number = $5, gender = $6, department_id = $7,
-           year_level = $8, region_id = $9, zone_id = $10, woreda_id = $11,
+           spiritual_name = $4, birth_year = $5, email = $6, phone_number = $7,
+           gender = $8, department_id = $9, year_level = $10,
+           region_id = $11, zone_id = $12, woreda_id = $13,
            updated_at = now()
-       WHERE id = $12`,
+       WHERE id = $14`,
       [
-        input.firstName, input.middleName, input.lastName, normalizeStudentEmail(input.email),
+        input.firstName, input.middleName, input.lastName,
+        input.spiritualName ?? null, input.birthYear ?? null,
+        normalizeStudentEmail(input.email),
         normalizePhone(input.phoneNumber), input.gender, input.departmentId, input.yearLevel,
         locations.regionId, locations.zoneId, locations.woredaId, id,
       ],
@@ -670,6 +757,7 @@ router.get('/admin/students', requireAdmin, async (request, response) => {
       s.first_name ILIKE $${values.length}
       OR coalesce(${middleNameColumn}, '') ILIKE $${values.length}
       OR s.last_name ILIKE $${values.length}
+      OR coalesce(s.spiritual_name, '') ILIKE $${values.length}
       OR coalesce(${emailColumn}, '') ILIKE $${values.length}
       OR s.phone_number ILIKE $${values.length}
       OR s.year_level ILIKE $${values.length}
@@ -686,6 +774,7 @@ router.get('/admin/students', requireAdmin, async (request, response) => {
   const result = await database.query(
     `SELECT s.id, s.id AS student_id, s.username, s.is_active, s.first_name,
             ${middleNameColumn} AS middle_name, s.last_name,
+            s.spiritual_name, s.birth_year,
             s.phone_number, ${emailColumn} AS email, s.gender, s.year_level,
             s.department_id, d.name AS department_name,
             s.region_id, r.name AS region_name,
@@ -785,22 +874,28 @@ router.put('/admin/students/:id', requireAdmin, async (request, response) => {
        SET first_name = $1,
            middle_name = CASE WHEN $2::boolean THEN $3::text ELSE middle_name END,
            last_name = $4,
-           email = CASE WHEN $5::boolean THEN $6::text ELSE email END,
-           phone_number = $7,
-           gender = $8,
-           year_level = $9,
-           department_id = $10,
-           region_id = $11,
-           zone_id = $12,
-           woreda_id = $13,
-           registration_status = $14,
+           spiritual_name = CASE WHEN $5::boolean THEN $6::text ELSE spiritual_name END,
+           birth_year = CASE WHEN $7::boolean THEN $8::integer ELSE birth_year END,
+           email = CASE WHEN $9::boolean THEN $10::text ELSE email END,
+           phone_number = $11,
+           gender = $12,
+           year_level = $13,
+           department_id = $14,
+           region_id = $15,
+           zone_id = $16,
+           woreda_id = $17,
+           registration_status = $18,
            updated_at = now()
-       WHERE id = $15 RETURNING id`,
+       WHERE id = $19 RETURNING id`,
       [
         input.firstName,
         input.middleName !== undefined,
         input.middleName ?? null,
         input.lastName,
+        input.spiritualName !== undefined,
+        input.spiritualName ?? null,
+        input.birthYear !== undefined,
+        input.birthYear ?? null,
         input.email !== undefined,
         input.email ?? null,
         normalizePhone(input.phoneNumber),

@@ -15,6 +15,7 @@ import {
   Image,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   Pencil,
   Printer,
@@ -37,6 +38,7 @@ import {
 } from './utils/downloads.js';
 import AdminUserManagement from './AdminUserManagement.jsx';
 import AdminSettings from './AdminSettings.jsx';
+import AdminContactMessages from './AdminContactMessages.jsx';
 import PasswordField from './components/PasswordField.jsx';
 import StudentInformationView from './components/StudentInformationView.jsx';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
@@ -44,14 +46,16 @@ import { notifyDepartmentsUpdated } from './services/departmentEvents.js';
 import { passwordLengthError } from './utils/passwordValidation.js';
 import { GENDER_OPTIONS, genderLabel } from './utils/studentFields.js';
 import { YEAR_LEVELS } from '../shared/yearLevels.js';
+import { birthYearRange } from '../shared/ethiopianCalendar.js';
 import './admin.css';
 
 const PAGE_SIZE = 5;
 const STUDENT_TABLE_COLUMNS = [
-  ['Full Name', 'fullName', 'firstName'],
   ['First Name', 'firstName'],
   ['Middle Name', 'middleName'],
   ['Last Name', 'lastName'],
+  ['Spiritual Name', 'spiritualName'],
+  ['Birth Year (E.C.)', 'birthYear'],
   ['Email', 'email'],
   ['Mobile Number', 'phoneNumber'],
   ['Gender', 'gender'],
@@ -61,12 +65,13 @@ const STUDENT_TABLE_COLUMNS = [
   ['Zone', 'zone'],
   ['Woreda', 'woreda'],
 ];
-const STUDENT_TABLE_WIDTHS = [48, 150, 86, 86, 86, 125, 95, 70, 115, 85, 85, 85, 85, 140];
+const STUDENT_TABLE_WIDTHS = [48, 86, 86, 86, 150, 85, 125, 95, 70, 115, 85, 85, 85, 85, 140];
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: LayoutDashboard },
   { label: 'Department Management', icon: Building2 },
   { label: 'User Management', icon: Users },
   { label: 'Student Information', icon: GraduationCap },
+  { label: 'Message Management', icon: Mail },
   { label: 'Settings', icon: Settings },
   { label: 'Logout', icon: LogOut },
 ];
@@ -106,6 +111,8 @@ function validateStudentFields(values, includeCreateFields = false) {
   const firstName = String(values.firstName || '').trim();
   const middleName = String(values.middleName || '').trim();
   const lastName = String(values.lastName || '').trim();
+  const spiritualName = String(values.spiritualName || '').trim();
+  const birthYear = values.birthYear === '' || values.birthYear == null ? null : Number(values.birthYear);
   const email = String(values.email || '').trim();
   const phoneNumber = String(values.phoneNumber || '').trim();
   const namePattern = /^[\p{L}\p{M} ]{1,80}$/u;
@@ -113,6 +120,21 @@ function validateStudentFields(values, includeCreateFields = false) {
   if (!namePattern.test(firstName)) errors.firstName = firstName ? 'Enter a valid first name.' : 'First name is required.';
   if (!namePattern.test(middleName)) errors.middleName = middleName ? 'Enter a valid middle name.' : 'Middle name is required.';
   if (!namePattern.test(lastName)) errors.lastName = lastName ? 'Enter a valid last name.' : 'Last name is required.';
+  if (includeCreateFields) {
+    if (!spiritualName) errors.spiritualName = 'Spiritual name is required.';
+    else if (Array.from(spiritualName).length < 2 || Array.from(spiritualName).length > 100) errors.spiritualName = 'Spiritual name must be 2-100 characters.';
+    else if (!/^[\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]+$/u.test(spiritualName)) errors.spiritualName = 'Spiritual name must use Amharic (Ethiopic) or English letters.';
+    const range = birthYearRange();
+    if (!Number.isInteger(birthYear) || String(values.birthYear).length !== 4) errors.birthYear = 'Birth Year (E.C.) must be a 4-digit year.';
+    else if (birthYear < range.minimum || birthYear > range.maximum) errors.birthYear = 'Birth Year (E.C.) must be in the allowed range.';
+  } else if (spiritualName && (!/^[\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]+$/u.test(spiritualName) || Array.from(spiritualName).length < 2 || Array.from(spiritualName).length > 100)) {
+    errors.spiritualName = 'Spiritual name must use Amharic (Ethiopic) or English letters.';
+  } else if (birthYear != null) {
+    const range = birthYearRange();
+    if (!Number.isInteger(birthYear) || String(values.birthYear).length !== 4 || birthYear < range.minimum || birthYear > range.maximum) {
+      errors.birthYear = 'Birth Year (E.C.) must be a valid 4-digit year.';
+    }
+  }
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Enter a valid email address.';
   if (!/^0[79][0-9]{8}$/.test(phoneNumber)) errors.phoneNumber = 'Enter 10 digits starting with 09 or 07.';
   if (!String(values.departmentId || '').trim()) errors.departmentId = 'Select a department.';
@@ -391,7 +413,10 @@ export default function AdminDashboard() {
         };
         const action = exportActions[kind];
         if (!action) throw new Error('Unsupported export format.');
-        await action.run(records, selectedDepartment);
+        await action.run(records, selectedDepartment, language, {
+          yearLevel: yearLevelFilter,
+          gender: genderFilter,
+        });
         setNotice({ type: 'success', text: action.message, values: { count: records.length } });
       }
     } catch (error) {
@@ -414,6 +439,8 @@ export default function AdminDashboard() {
         firstName: values.firstName.trim(),
         middleName: values.middleName.trim(),
         lastName: values.lastName.trim(),
+        spiritualName: values.spiritualName.trim() || null,
+        birthYear: values.birthYear === '' ? null : Number(values.birthYear),
         email: values.email.trim() || null,
         phoneNumber: values.phoneNumber.trim(),
         gender: values.gender,
@@ -450,6 +477,8 @@ export default function AdminDashboard() {
         firstName: values.firstName.trim(),
         middleName: values.middleName.trim(),
         lastName: values.lastName.trim(),
+        spiritualName: values.spiritualName.trim(),
+        birthYear: Number(values.birthYear),
         email: values.email.trim() || null,
         phoneNumber: values.phoneNumber.trim(),
         departmentId: values.departmentId,
@@ -585,11 +614,11 @@ export default function AdminDashboard() {
           {!dashboard && <div className="admin-workspace table-only">
             <section className="admin-table-section">
               <div className="admin-toolbar"><label className="admin-search"><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={t('Search students by name, email, phone, or gender')} aria-label={t('Search student records')} /></label><label className="admin-department-filter"><span>{t('Department')}</span><Select value={departmentId} onChange={(value) => { setDepartmentId(value); setPage(1); }} items={departments} placeholder="All Departments" disabled={loadingDepartments} allowInactive /></label><label className="admin-year-level-filter"><span>{t('Year Level')}</span><select value={yearLevelFilter} onChange={(event) => { setYearLevelFilter(event.target.value); setPage(1); }} aria-label={t('Filter by year level')}><option value="">{t('All Year Levels')}</option>{YEAR_LEVELS.map((level) => <option key={level} value={level}>{t(level)}</option>)}</select></label><label className="admin-year-level-filter"><span>{t('Gender')}</span><select value={genderFilter} onChange={(event) => { setGenderFilter(event.target.value); setPage(1); }} aria-label={t('Filter by gender')}><option value="">{t('All Genders')}</option>{GENDER_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{t(label)}</option>)}</select></label><div className="admin-export-actions">
-                <button className="admin-export-button admin-export-word" type="button" onClick={() => exportRecords('word')} disabled={Boolean(exporting)}><FileText size={16} />{exporting === 'word' ? t('Preparing...') : t('Export to Word (.docx)')}</button>
-                <button className="admin-export-button admin-export-svg" type="button" onClick={() => exportRecords('svg')} disabled={Boolean(exporting)}><Image size={16} />{exporting === 'svg' ? t('Preparing...') : t('Export to SVG (.svg)')}</button>
-                <button className="admin-export-button admin-export-excel" type="button" onClick={() => exportRecords('excel')} disabled={Boolean(exporting)}><FileSpreadsheet size={16} />{exporting === 'excel' ? t('Preparing...') : t('Export to Excel (.xlsx)')}</button>
-                <button className="admin-export-button admin-export-excel" type="button" onClick={() => exportRecords('csv')} disabled={Boolean(exporting)}><FileSpreadsheet size={16} />{exporting === 'csv' ? t('Preparing...') : t('Export to CSV (.csv)')}</button>
-                <button className="admin-export-button admin-export-word" type="button" onClick={() => exportRecords('pdf')} disabled={Boolean(exporting)}><Printer size={16} />{exporting === 'pdf' ? t('Preparing...') : t('Print / Save as PDF')}</button>
+                <button className="admin-export-button admin-export-word" type="button" onClick={() => exportRecords('word')} disabled={exporting === 'word'}><FileText size={16} />{exporting === 'word' ? t('Preparing...') : t('Export to Word (.docx)')}</button>
+                <button className="admin-export-button admin-export-svg" type="button" onClick={() => exportRecords('svg')} disabled={exporting === 'svg'}><Image size={16} />{exporting === 'svg' ? t('Preparing...') : t('Export to SVG (.svg)')}</button>
+                <button className="admin-export-button admin-export-excel" type="button" onClick={() => exportRecords('excel')} disabled={exporting === 'excel'}><FileSpreadsheet size={16} />{exporting === 'excel' ? t('Preparing...') : t('Export to Excel (.xlsx)')}</button>
+                <button className="admin-export-button admin-export-excel" type="button" onClick={() => exportRecords('csv')} disabled={exporting === 'csv'}><FileSpreadsheet size={16} />{exporting === 'csv' ? t('Preparing...') : t('Export to CSV (.csv)')}</button>
+                <button className="admin-export-button admin-export-word" type="button" onClick={() => exportRecords('pdf')} disabled={exporting === 'pdf'}><Printer size={16} />{exporting === 'pdf' ? t('Preparing...') : t('Print / Save as PDF')}</button>
               </div><span className="admin-date"><CalendarDays size={15} />{t('Today')}: {today}</span></div>
               {studentsError && <div className="admin-student-data-error" role="alert"><span>{t(studentsError)}</span><button className="admin-secondary" type="button" onClick={() => setRefreshKey((key) => key + 1)}>{t('Retry')}</button></div>}
               {loadingStudents && students.length > 0 && <p className="admin-student-loading" role="status"><span className="admin-spinner small" />{t('Loading student records…')}</p>}
@@ -600,9 +629,9 @@ export default function AdminDashboard() {
                 </th>)}
                 <th>{t('Actions')}</th>
               </tr></thead><tbody>
-                {loadingStudents && students.length === 0 && <tr><td className="admin-table-message" colSpan="14"><span className="admin-spinner small" />{t('Loading student records...')}</td></tr>}
-                {!loadingStudents && studentsError && students.length === 0 && <tr><td className="admin-table-message" colSpan="14">{t('Student records are unavailable. Use Retry above.')}</td></tr>}
-                {!loadingStudents && !studentsError && students.length === 0 && <tr><td className="admin-empty" colSpan="14"><strong>{t('No registered students found')}</strong><span>{t('Change the search or department filter, or register a student.')}</span></td></tr>}
+                {loadingStudents && students.length === 0 && <tr><td className="admin-table-message" colSpan="15"><span className="admin-spinner small" />{t('Loading student records...')}</td></tr>}
+                {!loadingStudents && studentsError && students.length === 0 && <tr><td className="admin-table-message" colSpan="15">{t('Student records are unavailable. Use Retry above.')}</td></tr>}
+                {!loadingStudents && !studentsError && students.length === 0 && <tr><td className="admin-empty" colSpan="15"><strong>{t('No registered students found')}</strong><span>{t('Change the search or department filter, or register a student.')}</span></td></tr>}
                 {students.map((student, index) => {
                   const rowNumber = (page - 1) * PAGE_SIZE + index + 1;
                   const fullName = [student.firstName, student.middleName, student.lastName].filter(Boolean).join(' ').trim();
@@ -611,6 +640,8 @@ export default function AdminDashboard() {
                     firstName: student.firstName,
                     middleName: student.middleName,
                     lastName: student.lastName,
+                    spiritualName: student.spiritualName || '—',
+                    birthYear: student.birthYear ?? '—',
                     email: student.email,
                     phoneNumber: student.phoneNumber,
                     gender: student.gender ? t(genderLabel(student.gender)) : null,
@@ -643,7 +674,6 @@ export default function AdminDashboard() {
             loading={loadingAnalytics}
             error={analyticsError}
             onRetry={() => setRefreshKey((key) => key + 1)}
-            onViewStudent={(studentId) => loadStudentDetails(studentId)}
           />}
 
           <footer className="admin-system-footer"><span className={`connection-dot ${connection}`} /><span>{t('System Status')}: {t(connection === 'connected' ? 'API connected' : connection === 'issue' ? 'Connection issue' : 'Checking...')}</span><span className="admin-session-status"><ShieldCheck size={17} />{t('Administrator session secured')}</span></footer>
@@ -673,6 +703,10 @@ export default function AdminDashboard() {
           onDataChanged={() => setRefreshKey((key) => key + 1)}
         />}
 
+        {activePage === 'Message Management' && <div className="admin-page-content">
+          <AdminContactMessages />
+        </div>}
+
         {activePage === 'Settings' && <AdminSettings
           onUserUpdated={(updatedUser) => setSession((current) => ({
             ...current,
@@ -690,7 +724,7 @@ function StatCard({ label, value, icon: Icon, tone }) {
   return <article className={`admin-stat-card ${tone}`}><span><Icon size={27} /></span><div><strong>{typeof value === 'number' ? value.toLocaleString() : value}</strong><small>{label}</small></div></article>;
 }
 
-function DashboardAnalytics({ analytics, loading, error, onRetry, onViewStudent }) {
+function DashboardAnalytics({ analytics, loading, error, onRetry }) {
   const { t, language } = useTranslation();
   const departmentStatistics = analytics?.departmentStatistics || [];
   const regionStatistics = analytics?.regionStatistics || [];
@@ -699,7 +733,6 @@ function DashboardAnalytics({ analytics, loading, error, onRetry, onViewStudent 
     name: t(genderLabel(item.gender)),
     studentCount: item.studentCount,
   }));
-  const recentRegistrations = analytics?.recentRegistrations || [];
   const registrationTrends = analytics?.registrationTrends || [];
   const maxDepartmentCount = Math.max(1, ...departmentStatistics.map((item) => item.studentCount));
   const maxRegionCount = Math.max(1, ...regionStatistics.map((item) => item.studentCount));
@@ -745,20 +778,6 @@ function DashboardAnalytics({ analytics, loading, error, onRetry, onViewStudent 
               })}
             </div>
             : <p className="admin-analytics-message">{t('No registration history available.')}</p>}
-      </AnalyticsPanel>
-      <AnalyticsPanel title="Recent Registrations" subtitle="Latest student records">
-        {loading
-          ? <p className="admin-analytics-message">{t('Loading recent registrations...')}</p>
-          : recentRegistrations.length
-            ? <ul className="admin-recent-list">{recentRegistrations.map((student) => (
-              <li key={student.id}>
-                <span className="admin-recent-avatar"><GraduationCap size={16} /></span>
-                <span className="admin-recent-details"><strong>{student.firstName} {student.lastName}</strong><small>{t('Gender')}: {t(genderLabel(student.gender))} · {student.departmentName} · {t(student.registrationStatus)}</small></span>
-                <time dateTime={student.registeredAt}>{new Intl.DateTimeFormat(language === 'am' ? 'am-ET' : 'en-US').format(new Date(student.registeredAt))}</time>
-                <button className="admin-recent-view" type="button" onClick={() => onViewStudent(student.id)} aria-label={t('View {name}’s information', { name: `${student.firstName || ''} ${student.lastName || ''}`.trim() })}>{t('View')}</button>
-              </li>
-            ))}</ul>
-            : <p className="admin-analytics-message">{t('No recent registrations.')}</p>}
       </AnalyticsPanel>
     </section>
   );
@@ -1025,6 +1044,8 @@ function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, o
     firstName: student.firstName || '',
     middleName: student.middleName || '',
     lastName: student.lastName || '',
+    spiritualName: student.spiritualName || '',
+    birthYear: student.birthYear ?? '',
     email: student.email || '',
     phoneNumber: student.phoneNumber || '',
     gender: student.gender || '',
@@ -1164,6 +1185,10 @@ function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, o
                 <label>{t('First Name')}<input value={values.firstName} onChange={(event) => update('firstName', event.target.value)} maxLength="80" required />{fieldErrors.firstName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.firstName)}</small>}</label>
                 <label>{t('Middle Name')}<input value={values.middleName} onChange={(event) => update('middleName', event.target.value)} maxLength="80" required />{fieldErrors.middleName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.middleName)}</small>}</label>
                 <label>{t('Last Name')}<input value={values.lastName} onChange={(event) => update('lastName', event.target.value)} maxLength="80" required />{fieldErrors.lastName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.lastName)}</small>}</label>
+                <div className="admin-edit-new-fields">
+                  <label>{t('Spiritual Name')}<input value={values.spiritualName} onChange={(event) => update('spiritualName', event.target.value.replace(/[^\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]/gu, ''))} maxLength="100" required={type === 'create'} />{fieldErrors.spiritualName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.spiritualName)}</small>}</label>
+                  <label>{t('Birth Year (E.C.)')}<input value={values.birthYear} onChange={(event) => update('birthYear', event.target.value.replace(/[^0-9]/g, '').slice(0, 4))} type="number" inputMode="numeric" min={birthYearRange().minimum} max={birthYearRange().maximum} step="1" required={type === 'create'} />{fieldErrors.birthYear && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.birthYear)}</small>}</label>
+                </div>
                 <label>{t('Email')}<input type="email" value={values.email} onChange={(event) => update('email', event.target.value)} maxLength="254" />{fieldErrors.email && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.email)}</small>}</label>
                 <label>{t('Mobile Number')}<input value={values.phoneNumber} onChange={(event) => update('phoneNumber', event.target.value.replace(/[^0-9]/g, '').slice(0, 10))} type="tel" inputMode="numeric" maxLength="10" required />{fieldErrors.phoneNumber && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.phoneNumber)}</small>}</label>
                 <fieldset className="admin-gender-field" aria-invalid={Boolean(fieldErrors.gender)} aria-describedby={fieldErrors.gender ? 'admin-edit-gender-error' : undefined}>

@@ -74,6 +74,8 @@ export default function StudentInformationView({
         <InformationField label="First Name" field="firstName" value={student.firstName} onAddMissing={onAddMissing} />
         <InformationField label="Middle Name" field="middleName" value={student.middleName} onAddMissing={onAddMissing} />
         <InformationField label="Last Name" field="lastName" value={student.lastName} onAddMissing={onAddMissing} />
+        <InformationField label="Spiritual Name" field="spiritualName" value={student.spiritualName} onAddMissing={onAddMissing} />
+        <InformationField label="Birth Year (E.C.)" field="birthYear" value={student.birthYear} onAddMissing={onAddMissing} />
         <InformationField label="Gender" field="gender" value={gender} onAddMissing={onAddMissing} />
         <InformationField label="Email" field="email" value={student.email} onAddMissing={onAddMissing} />
         <InformationField label="Mobile Number" field="mobileNumber" value={student.mobileNumber ?? student.phoneNumber} onAddMissing={onAddMissing} />

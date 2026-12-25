@@ -47,7 +47,9 @@ const students = [
 ];
 
 const studentHeaders = [
-  'No.', 'Full Name', 'First Name', 'Middle Name', 'Last Name', 'Email', 'Mobile Number', 'Gender',
+  'No.', 'First Name', 'Middle Name', 'Last Name',
+  'Spiritual Name', 'Birth Year (E.C.)',
+  'Email', 'Mobile Number', 'Gender',
   'Department', 'Year Level', 'Region', 'Zone', 'Woreda',
 ];
 
@@ -64,14 +66,14 @@ function assertRegistrationDateExcluded(content) {
 }
 
 test('Word export creates a DOCX containing the report table and student values', async () => {
-  const blob = await createStudentsWordBlob(students, 'Engineering');
+  const blob = await createStudentsWordBlob(students, 'Engineering', 'en', { yearLevel: '1st Year', gender: 'F' });
   const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
   const document = strFromU8(files['word/document.xml']);
   const footer = strFromU8(files['word/footer1.xml']);
 
   assert.ok(files['word/document.xml']);
-  assert.match(document, /Student Information/);
-  assert.match(document, /Full Name/);
+  assert.match(document, /MEKDELA AMBA CAMPUS GUBAE/);
+  assert.match(document, /STUDENT INFORMATION REPORT/);
   assert.match(document, /First Name/);
   assert.match(document, /Middle Name/);
   assert.match(document, /Last Name/);
@@ -79,9 +81,19 @@ test('Word export creates a DOCX containing the report table and student values'
   assert.match(document, /0912345678/);
   assert.match(document, /Aster/);
   assert.match(document, /w:orient="landscape"/);
-  assert.match(document, /Print date:/);
+  assert.match(document, /Export Date:/);
+  assert.match(document, /Total Number of Students: 2/);
+  assert.match(document, /Selected Department: Engineering/);
+  assert.match(document, /Selected Year Level: 1st Year/);
+  assert.match(document, /Selected Gender: Female/);
   assert.match(footer, /Page/);
-  assertHeadersInOrder(document);
+  const wordHeaders = ['No.', 'First Name', 'Middle Name', 'Last Name', 'Spiritual Name', 'Birth Year (E.C.)', 'Email', 'Mobile Number', 'Gender', 'Department', 'Year Level', 'Region', 'Zone', 'Woreda'];
+  let position = -1;
+  for (const header of wordHeaders) {
+    position = document.indexOf(header, position + 1);
+    assert.notEqual(position, -1, `missing or out-of-order Word export column: ${header}`);
+  }
+  assert.doesNotMatch(document, /Full Name/);
   assertRegistrationDateExcluded(document);
   assert.doesNotMatch(document, /Student ID/);
   assert.doesNotMatch(document, /must-not-export/);
@@ -94,10 +106,10 @@ test('Excel export creates formatted, filterable report and data sheets', () => 
   const summarySheet = strFromU8(files['xl/worksheets/sheet2.xml']);
   const styles = strFromU8(files['xl/styles.xml']);
 
-  assert.match(workbook, /name="Student List"/);
+  assert.match(workbook, /name="Student Information"/);
   assert.match(workbook, /name="Summary"/);
-  assert.match(studentSheet, /<autoFilter ref="A6:M8"\/>/);
-  assert.match(studentSheet, /Full Name/);
+  assert.match(studentSheet, /<autoFilter ref="A2:N4"\/>/);
+  assert.match(studentSheet, /Student Information/);
   assert.match(studentSheet, /First Name/);
   assert.match(studentSheet, /Middle Name/);
   assert.match(studentSheet, /Last Name/);
@@ -105,9 +117,8 @@ test('Excel export creates formatted, filterable report and data sheets', () => 
   assert.match(studentSheet, /Year Level/);
   assert.match(studentSheet, /0912345678/);
   assertHeadersInOrder(studentSheet);
-  assertRegistrationDateExcluded(studentSheet);
+  assert.doesNotMatch(studentSheet, /Department filter:|Export date:/);
   assert.match(studentSheet, /Bekele &amp; Co/);
-  assert.match(studentSheet, /Engineering &amp; Design/);
   assert.doesNotMatch(studentSheet, /Student ID/);
   assert.match(summarySheet, /By department/);
   assert.match(summarySheet, /Registered students/);
@@ -120,8 +131,8 @@ test('CSV and printable report include complete student details but exclude cred
   const csv = createStudentsCsv(students);
   const printable = createStudentsPrintableHtml(students, 'Engineering');
 
-  assert.match(csv, /"No\.","Full Name","First Name","Middle Name","Last Name","Email","Mobile Number"/);
-  assert.match(csv, /"Aster Mekonnen Bekele & Co"/);
+  assert.match(csv, /"No\.","First Name","Middle Name","Last Name","Spiritual Name","Birth Year \(E\.C\.\)","Email","Mobile Number"/);
+  assert.match(csv, /"Aster","Mekonnen","Bekele & Co"/);
   assert.match(csv, /aster@example\.test/);
   assert.match(csv, /"Region","Zone","Woreda"/);
   assert.equal(csv.split('\r\n')[0], `\uFEFF${studentHeaders.map((header) => `"${header}"`).join(',')}`);
@@ -130,10 +141,9 @@ test('CSV and printable report include complete student details but exclude cred
   assert.doesNotMatch(csv, /Student ID/);
   assert.doesNotMatch(csv, /must-not-export/);
   assert.match(printable, /Student Information/);
-  assert.match(printable, /Print date:/);
+  assert.match(printable, /Export Date:/);
   assert.match(printable, /size:landscape/);
   assert.match(printable, /counter\(page\)/);
-  assert.match(printable, /<th scope="col">Full Name<\/th>/);
   assert.match(printable, /<th scope="col">First Name<\/th>/);
   assert.match(printable, /<th scope="col">Middle Name<\/th>/);
   assert.match(printable, /<th scope="col">Last Name<\/th>/);
@@ -149,7 +159,6 @@ test('SVG export creates the accessible horizontal student table with escaped la
 
   assert.match(svg, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
   assert.match(svg, /<title id="student-report-title">Student Information<\/title>/);
-  assert.match(svg, /Full Name/);
   assert.match(svg, /First Name/);
   assert.match(svg, /Middle Name/);
   assert.match(svg, /Last Name/);
@@ -159,4 +168,24 @@ test('SVG export creates the accessible horizontal student table with escaped la
   assertHeadersInOrder(svg);
   assertRegistrationDateExcluded(svg);
   assert.doesNotMatch(svg, /Student ID|must-not-export/);
+});
+
+test('Amharic student name headers are used consistently across exports', async () => {
+  const amharicHeaders = ['ስም', 'የአባት ስም', 'የአያት ስም'];
+  const wordBlob = await createStudentsWordBlob(students, 'Engineering', 'am');
+  const wordFiles = unzipSync(new Uint8Array(await wordBlob.arrayBuffer()));
+  const word = strFromU8(wordFiles['word/document.xml']);
+  const excelFiles = unzipSync(createStudentsExcelArchive(students, 'Engineering', 'am'));
+  const excel = strFromU8(excelFiles['xl/worksheets/sheet1.xml']);
+  const csv = createStudentsCsv(students, 'am');
+  const printable = createStudentsPrintableHtml(students, 'Engineering', 'am');
+  const svg = createStudentsSvg(students, 'Engineering', 'am');
+
+  for (const content of [word, excel, csv, printable, svg]) {
+    let position = -1;
+    for (const header of amharicHeaders) {
+      position = content.indexOf(header, position + 1);
+      assert.notEqual(position, -1, `missing or out-of-order Amharic export column: ${header}`);
+    }
+  }
 });

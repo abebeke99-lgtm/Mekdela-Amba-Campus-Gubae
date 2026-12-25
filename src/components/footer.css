@@ -96,6 +96,8 @@
   line-height: 1.6;
 }
 
+.site-footer-social { width: min(100% - 64px, 1280px); margin: 0 auto; padding: 14px 0; border-top: 1px solid rgb(255 255 255 / 12%); }
+.site-footer-social h2 { margin: 0 0 4px; color: #fff; font-size: 12px; }
 .site-footer-bottom {
   display: flex;
   width: min(100% - 64px, 1280px);

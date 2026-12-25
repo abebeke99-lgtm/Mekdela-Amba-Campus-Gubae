@@ -49,6 +49,8 @@
 .student-information-editor-header h2 { margin: 5px 0 0; color: #17365d; font-size: 20px; }
 .student-information-editor-header > button { display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid #cbd5e1; border-radius: 8px; color: #334155; background: #fff; cursor: pointer; }
 .student-information-editor-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.student-editor-new-fields { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.student-editor-new-fields label { display: grid; min-width: 0; align-content: start; gap: 6px; color: #334155; font-size: 12px; font-weight: 650; }
 .student-information-editor-form > label { display: grid; min-width: 0; align-content: start; gap: 6px; color: #334155; font-size: 12px; font-weight: 650; }
 .student-information-editor-form > label > span b { padding-left: 3px; color: #b91c1c; }
 .student-information-editor-form input:not([type="radio"]), .student-information-editor-form select { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; outline: none; color: #1e293b; background: #fff; font: inherit; font-size: 13px; }
@@ -98,5 +100,6 @@ html[data-theme='dark'] .student-information-editor-actions { border-color: #334
   .student-information-editor-backdrop { align-items: start; padding: 10px; }
   .student-information-editor { max-height: calc(100vh - 20px); padding: 16px; }
   .student-information-editor-form { grid-template-columns: minmax(0, 1fr); }
+  .student-editor-new-fields { grid-template-columns: minmax(0, 1fr); }
 }
 

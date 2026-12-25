@@ -109,6 +109,8 @@ export function studentRecord(row) {
     firstName: row.first_name,
     middleName: row.middle_name,
     lastName: row.last_name,
+    spiritualName: row.spiritual_name,
+    birthYear: row.birth_year,
     phoneNumber: row.phone_number,
     mobileNumber: row.phone_number,
     email: row.email,
@@ -158,6 +160,7 @@ export async function findStudent(database, studentId) {
   const result = await database.query(
     `SELECT s.id, s.username, s.first_name,
             ${middleNameColumn} AS middle_name, s.last_name,
+            s.spiritual_name, s.birth_year,
             s.phone_number, ${emailColumn} AS email, s.is_active,
             s.gender, s.year_level,
             s.department_id, d.name AS department_name,
@@ -179,6 +182,7 @@ export async function findStudent(database, studentId) {
 export async function findAdmin(database, adminId) {
   const result = await database.query(
     `SELECT a.id, a.username, a.first_name, a.middle_name, a.last_name,
+            a.spiritual_name, a.birth_year,
             a.phone_number, a.email, a.gender, a.is_active, a.created_at, a.updated_at,
             a.department_id, d.name AS department_name,
             a.year_level,
@@ -201,6 +205,8 @@ export async function findAdmin(database, adminId) {
     firstName: row.first_name,
     middleName: row.middle_name,
     lastName: row.last_name,
+    spiritualName: row.spiritual_name,
+    birthYear: row.birth_year,
     phoneNumber: row.phone_number,
     email: row.email,
     gender: row.gender,

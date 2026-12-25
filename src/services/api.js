@@ -192,6 +192,34 @@ export const api = {
     });
   },
 
+  async requestPhoneOtp(mobilePhone) {
+    return request('/api/contact/verify/phone/request', {
+      method: 'POST',
+      body: JSON.stringify({ mobilePhone }),
+    });
+  },
+
+  async verifyPhoneOtp(mobilePhone, code) {
+    return request('/api/contact/verify/phone', {
+      method: 'POST',
+      body: JSON.stringify({ mobilePhone, code }),
+    });
+  },
+
+  async requestEmailOtp(email) {
+    return request('/api/contact/verify/email/request', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  async verifyEmailOtp(email, code) {
+    return request('/api/contact/verify/email', {
+      method: 'POST',
+      body: JSON.stringify({ email, code }),
+    });
+  },
+
   async studentMe(signal) {
     return request('/api/students/me', { signal });
   },
@@ -261,16 +289,37 @@ export const api = {
     return request('/api/admin/dashboard/analytics', { signal });
   },
 
-  async adminContactMessages({ page = 1, pageSize = 25, signal } = {}) {
+  async adminContactMessages({ page = 1, pageSize = 25, search = '', status = '', signal } = {}) {
     const query = new URLSearchParams({
       page: String(page),
       pageSize: String(pageSize),
     });
+    if (search.trim()) query.set('search', search.trim());
+    if (status) query.set('status', status);
     const payload = await request(`/api/admin/contact-messages?${query}`, { signal });
     return {
       items: getCollection(payload, 'items'),
       total: Number(payload?.total ?? payload?.data?.total ?? 0),
+      unread: Number(payload?.unread ?? 0),
     };
+  },
+
+  async setAdminContactMessageStatus(id, messageStatus) {
+    return request(`/api/admin/contact-messages/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ messageStatus }),
+    });
+  },
+
+  async replyAdminContactMessage(id, message) {
+    return request(`/api/admin/contact-messages/${encodeURIComponent(id)}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    });
+  },
+
+  async deleteAdminContactMessage(id) {
+    return request(`/api/admin/contact-messages/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   async adminUserSummary(signal) {
@@ -305,6 +354,18 @@ export const api = {
 
   async systemStatus(signal) {
     return requestWithStartupRetries('/api/system/status', { signal });
+  },
+
+  async adminSocialLinks(signal) {
+    const payload = await request('/api/admin/settings/social-links', { signal });
+    return payload?.socialLinks || {};
+  },
+
+  async updateAdminSocialLinks(socialLinks) {
+    return request('/api/admin/settings/social-links', {
+      method: 'PUT',
+      body: JSON.stringify({ socialLinks }),
+    });
   },
 
   async adminSystemStatus(signal) {

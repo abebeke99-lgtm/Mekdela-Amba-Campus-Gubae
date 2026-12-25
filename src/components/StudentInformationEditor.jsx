@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { api } from '../services/api.js';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
+import { birthYearRange } from '../../shared/ethiopianCalendar.js';
 
 const namePattern = /^[\p{L}\p{M} ]+$/u;
 
@@ -10,6 +11,8 @@ function studentForm(student) {
     firstName: student.firstName || '',
     middleName: student.middleName || '',
     lastName: student.lastName || '',
+    spiritualName: student.spiritualName || '',
+    birthYear: student.birthYear ?? '',
     email: student.email || '',
     mobileNumber: student.mobileNumber ?? student.phoneNumber ?? '',
     gender: student.gender || '',
@@ -25,6 +28,8 @@ function validateForm(values) {
   const firstName = values.firstName.trim();
   const middleName = values.middleName.trim();
   const lastName = values.lastName.trim();
+  const spiritualName = values.spiritualName.trim();
+  const birthYear = values.birthYear === '' ? null : Number(values.birthYear);
   const email = values.email.trim();
   const mobileNumber = values.mobileNumber.trim();
 
@@ -33,6 +38,15 @@ function validateForm(values) {
   if (middleName && !namePattern.test(middleName)) errors.middleName = 'Enter a valid middle name.';
   if (!lastName) errors.lastName = 'Last name is required.';
   else if (!namePattern.test(lastName)) errors.lastName = 'Enter a valid last name.';
+  if (spiritualName && (Array.from(spiritualName).length < 2 || Array.from(spiritualName).length > 100 || !/^[\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]+$/u.test(spiritualName))) {
+    errors.spiritualName = 'Spiritual name must use Amharic (Ethiopic) or English letters.';
+  }
+  if (birthYear != null) {
+    const range = birthYearRange();
+    if (!Number.isInteger(birthYear) || String(values.birthYear).length !== 4 || birthYear < range.minimum || birthYear > range.maximum) {
+      errors.birthYear = 'Birth Year (E.C.) must be a valid 4-digit year.';
+    }
+  }
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Enter a valid email address.';
   if (!/^0[79]\d{8}$/.test(mobileNumber)) errors.mobileNumber = mobileNumber
     ? 'Enter 10 digits starting with 09 or 07.'
@@ -121,6 +135,8 @@ export default function StudentInformationEditor({
         firstName: values.firstName.trim(),
         middleName: values.middleName.trim() || null,
         lastName: values.lastName.trim(),
+        spiritualName: values.spiritualName.trim() || null,
+        birthYear: values.birthYear === '' ? null : Number(values.birthYear),
         email: values.email.trim() || null,
         mobileNumber: values.mobileNumber.trim(),
         gender: values.gender || null,
@@ -190,6 +206,18 @@ export default function StudentInformationEditor({
             <input ref={refFor('lastName')} name="lastName" value={values.lastName} onChange={updateField} maxLength={80} aria-invalid={Boolean(errors.lastName)} />
             {renderError('lastName')}
           </label>
+          <div className="student-editor-new-fields">
+            <label>
+              <span>{t('Spiritual Name')}</span>
+              <input ref={refFor('spiritualName')} name="spiritualName" value={values.spiritualName} onChange={(event) => updateField({ target: { name: 'spiritualName', value: event.target.value.replace(/[^\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]/gu, '') } })} maxLength={100} aria-invalid={Boolean(errors.spiritualName)} />
+              {renderError('spiritualName')}
+            </label>
+            <label>
+              <span>{t('Birth Year (E.C.)')}</span>
+              <input ref={refFor('birthYear')} name="birthYear" type="number" inputMode="numeric" value={values.birthYear} onChange={(event) => updateField({ target: { name: 'birthYear', value: event.target.value.replace(/[^0-9]/g, '').slice(0, 4) } })} min={birthYearRange().minimum} max={birthYearRange().maximum} step="1" aria-invalid={Boolean(errors.birthYear)} />
+              {renderError('birthYear')}
+            </label>
+          </div>
           <label>
             <span>{t('Email')}</span>
             <input ref={refFor('email')} type="email" name="email" value={values.email} onChange={updateField} maxLength={254} aria-invalid={Boolean(errors.email)} />
