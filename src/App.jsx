@@ -16,6 +16,7 @@ import { api } from './services/api.js';
 import PasswordField from './components/PasswordField.jsx';
 import StudentInformationView from './components/StudentInformationView.jsx';
 import StudentInformationEditor from './components/StudentInformationEditor.jsx';
+import FooterCredit from './components/FooterCredit.jsx';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import { passwordLengthError } from './utils/passwordValidation.js';
 
@@ -658,6 +659,7 @@ function App() {
             />
           )}
         </div>
+        <FooterCredit />
       </main>
     </div>
   );

@@ -41,6 +41,7 @@ import AdminSettings from './AdminSettings.jsx';
 import AdminContactMessages from './AdminContactMessages.jsx';
 import PasswordField from './components/PasswordField.jsx';
 import StudentInformationView from './components/StudentInformationView.jsx';
+import FooterCredit from './components/FooterCredit.jsx';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import { notifyDepartmentsUpdated } from './services/departmentEvents.js';
 import { passwordLengthError } from './utils/passwordValidation.js';
@@ -713,6 +714,7 @@ export default function AdminDashboard() {
             user: { ...current.user, ...updatedUser },
           }))}
         />}
+        <FooterCredit />
       </main>
 
       {modal && <StudentModal key={`${modal.type}-${modal.student?.id || modal.studentId || 'new'}-${modal.loading ? 'loading' : 'ready'}`} modal={modal} departments={departments} saving={savingStudent} onClose={() => { if (!savingStudent) setModal(null); }} onSave={saveStudent} onCreate={createStudent} onLoadStudent={modal.type === 'editAdmin' ? loadAdminDetails : loadStudentDetails} onEditStudent={(studentId) => loadStudentDetails(studentId, 'edit')} />}

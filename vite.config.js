@@ -3,12 +3,20 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
-  const apiTarget = (env.VITE_API_BASE_URL || 'http://127.0.0.1:4000').replace(/\/$/, '');
+  const configuredApiUrl = env.VITE_API_BASE_URL || env.VITE_API_URL;
+  const apiTarget = (process.env.VITE_API_BASE_URL === ''
+    ? 'http://127.0.0.1:4000'
+    : configuredApiUrl
+    ? configuredApiUrl.replace(/\/api\/?$/, '').replace(/\/$/, '')
+    : 'http://127.0.0.1:4000');
 
   return {
     plugins: [react()],
+    resolve: {
+      dedupe: ['react', 'react-dom'],
+    },
     optimizeDeps: {
-      include: ['docx', 'fflate'],
+      include: ['react', 'react-dom', 'react/jsx-runtime', 'docx', 'fflate'],
     },
     server: {
       proxy: {

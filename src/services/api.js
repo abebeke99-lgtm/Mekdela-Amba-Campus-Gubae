@@ -5,6 +5,15 @@ const STARTUP_REQUEST_TIMEOUT_MS = 30_000;
 const STARTUP_RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 8_000];
 const SERVER_STARTING_MESSAGE = 'Server is starting, please wait a moment...';
 
+const configuredApiUrl = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL;
+const API_ORIGIN = configuredApiUrl
+  ? configuredApiUrl.replace(/\/api\/?$/, '').replace(/\/$/, '')
+  : '';
+
+function apiUrl(path) {
+  return `${API_ORIGIN}${path}`;
+}
+
 export class ApiError extends Error {
   constructor(message, status, details) {
     super(translateText(message));
@@ -39,7 +48,7 @@ async function request(path, options = {}) {
   try {
     let response;
     try {
-      response = await fetch(path, {
+      response = await fetch(apiUrl(path), {
         ...requestOptions,
         signal: controller.signal,
         credentials: 'include',

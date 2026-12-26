@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
 import { api } from '../services/api.js';
 import SocialMediaLinks from './SocialMediaLinks.jsx';
+import FooterCredit from './FooterCredit.jsx';
 import './footer.css';
 
 export default function Footer({ signedIn = false }) {
@@ -59,6 +60,7 @@ export default function Footer({ signedIn = false }) {
       )}
       <div className="site-footer-bottom">
         <span>{t('2019 E.C.')}</span>
+        <FooterCredit />
       </div>
     </footer>
   );

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import PasswordField from './components/PasswordField.jsx';
+import FooterCredit from './components/FooterCredit.jsx';
 import loginCrest from './assets/login-crest.png';
 import { api } from './services/api.js';
 import { subscribeToDepartmentUpdates } from './services/departmentEvents.js';
@@ -98,6 +99,7 @@ export function LoginPage() {
         <main className="account-page">
           <div className="account-loading"><span className="loader" />{t('Checking your session')}</div>
         </main>
+        <FooterCredit />
       </div>
     );
   }
@@ -162,6 +164,7 @@ export function LoginPage() {
           </div>
         </div>
       </main>
+      <FooterCredit />
     </div>
   );
 }
@@ -502,6 +505,7 @@ export function RegistrationPage() {
         </div>
         </section>
       </main>
+      <FooterCredit />
     </div>
   );
 }

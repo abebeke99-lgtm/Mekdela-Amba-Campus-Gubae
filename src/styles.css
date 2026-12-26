@@ -57,7 +57,7 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .nav-item.active { color: #fff; background: var(--blue); box-shadow: inset 3px 0 #9dc5ff; }
 .nav-item.logout-item { margin-top: auto; border-top: 1px solid rgb(255 255 255 / 15%); border-radius: 0 0 9px 9px; padding-top: 10px; }
 .side-nav { display: flex; flex: 1; flex-direction: column; }
-.sidebar-footer { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding: 15px 8px 0; border-top: 1px solid rgb(255 255 255 / 15%); color: #d5e4f5; font-size: 11px; }
+.sidebar-footer { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding: 0 8px; color: #d5e4f5; font-size: 11px; }
 .navigation-backdrop { display: none; }
 
 .main-area { display: flex; min-width: 0; min-height: 100vh; flex-direction: column; margin-left: 260px; }

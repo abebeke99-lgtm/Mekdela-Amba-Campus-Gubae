@@ -76,7 +76,6 @@ export default function AdminContactMessages() {
     }
   }
 
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   return (
     <section className="admin-contact-messages admin-analytics-panel" aria-labelledby="admin-contact-messages-title">
       <header>

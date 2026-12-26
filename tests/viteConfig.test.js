@@ -20,7 +20,7 @@ test('React JSX uses the automatic runtime', () => {
 
 test('heavy dashboard export dependencies are optimized at startup', () => {
   const config = viteConfig({ command: 'serve', mode: 'development' });
-  assert.deepEqual(config.optimizeDeps.include, ['docx', 'fflate']);
+  assert.deepEqual(config.optimizeDeps.include, ['react', 'react-dom', 'react/jsx-runtime', 'docx', 'fflate']);
 });
 
 test('the development API proxy uses VITE_API_BASE_URL', () => {
@@ -37,13 +37,17 @@ test('the development API proxy uses VITE_API_BASE_URL', () => {
 
 test('the development API proxy defaults to the API server port', () => {
   const previous = process.env.VITE_API_BASE_URL;
+  const previousApiUrl = process.env.VITE_API_URL;
   process.env.VITE_API_BASE_URL = '';
+  delete process.env.VITE_API_URL;
   try {
     const config = viteConfig({ command: 'serve', mode: 'development' });
     assert.equal(config.server.proxy['/api'].target, 'http://127.0.0.1:4000');
   } finally {
     if (previous === undefined) delete process.env.VITE_API_BASE_URL;
     else process.env.VITE_API_BASE_URL = previous;
+    if (previousApiUrl === undefined) delete process.env.VITE_API_URL;
+    else process.env.VITE_API_URL = previousApiUrl;
   }
 });
 

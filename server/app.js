@@ -14,7 +14,7 @@ import { systemAvailabilityMiddleware } from './systemAvailability.js';
 
 const app = express();
 const defaultOrigins = process.env.NODE_ENV === 'production'
-  ? []
+  ? ['https://mekdela-amba-gubae.vercel.app']
   : ['http://localhost:5173', 'http://127.0.0.1:5173'];
 const allowedOrigins = new Set(
   (process.env.CORS_ORIGINS || '')
@@ -52,8 +52,7 @@ app.get('/health', healthCheck);
 app.use('/api', function enforceBrowserOrigin(request, _response, next) {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) return next();
   const origin = request.get('origin');
-  const fetchSite = request.get('sec-fetch-site');
-  if ((origin && !isAllowedOrigin(origin)) || fetchSite === 'cross-site') {
+  if (origin && !isAllowedOrigin(origin)) {
     return next(new HttpError(403, 'The request origin is not allowed.'));
   }
   return next();
