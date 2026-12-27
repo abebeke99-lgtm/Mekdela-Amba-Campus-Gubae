@@ -58,6 +58,15 @@ function studentExportValues(student, index) {
   ];
 }
 
+function studentExcelExportValues(student, index) {
+  const values = studentExportValues(student, index);
+  return [
+    ...values.slice(0, 10),
+    student.registrationYear ?? '-',
+    ...values.slice(10),
+  ];
+}
+
 const STUDENT_EXPORT_HEADERS_EN = [
   'No.', 'First Name', 'Middle Name', 'Last Name',
   'Spiritual Name', 'Birth Year (E.C.)',
@@ -72,6 +81,16 @@ function studentExportHeaders(language = 'en') {
     'መንፈሳዊ ስም', 'የትውልድ ዓመት (ዓ.ም)',
     'ኢሜይል', 'ሞባይል ቁጥር', 'ጾታ',
     'Department', 'Year Level', 'Region', 'Zone', 'Woreda',
+  ];
+}
+
+function studentExcelExportHeaders(language = 'en') {
+  const headers = studentExportHeaders(language);
+  const yearHeader = language === 'am' ? 'ዓመት (ዓ.ም)' : 'Year (E.C.)';
+  return [
+    ...headers.slice(0, 10),
+    yearHeader,
+    ...headers.slice(10),
   ];
 }
 
@@ -337,16 +356,12 @@ function stylesXml() {
 </styleSheet>`;
 }
 
-function studentCells(student, index) {
-  return studentExportValues(student, index);
-}
-
 function createStudentWorkbookSheets(students, departmentLabel, language = 'en') {
-  const studentHeaders = studentExportHeaders(language);
+  const studentHeaders = studentExcelExportHeaders(language);
   const studentRows = [
     ['Student Information'],
     studentHeaders,
-    ...students.map(studentCells),
+    ...students.map((student, index) => studentExcelExportValues(student, index)),
   ];
   const registeredTotal = students.filter(isRegistered).length;
   const summaryRows = [
@@ -361,7 +376,7 @@ function createStudentWorkbookSheets(students, departmentLabel, language = 'en')
   return [
     worksheetXml({
       rows: studentRows,
-      widths: [8, 18, 18, 18, 24, 16, 30, 16, 12, 24, 18, 18, 18, 18],
+      widths: [8, 18, 18, 18, 24, 16, 30, 16, 12, 24, 16, 18, 18, 18, 18],
       headerRow: 2,
       freezeRow: 3,
       mergeTitleRow: true,
@@ -518,11 +533,15 @@ function truncateSvgText(value, width) {
   return characters.length > limit ? `${characters.slice(0, limit - 1).join('')}…` : String(value);
 }
 
-export function exportStudentsToExcel(students, departmentLabel, language = 'en') {
+export function studentExcelFilename(filters = {}) {
+  return `students-${filters.year || 'all-years'}.xlsx`;
+}
+
+export function exportStudentsToExcel(students, departmentLabel, language = 'en', filters = {}) {
   const archive = createStudentsExcelArchive(students, departmentLabel, language);
   saveBlob(new Blob([archive], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  }), `Mekdela_Student_Information_${reportDateStamp()}.xlsx`);
+  }), studentExcelFilename(filters));
 }
 
 export function exportStudentsToCsv(students, _departmentLabel, language = 'en') {

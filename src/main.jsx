@@ -8,6 +8,7 @@ import { TranslationProvider, useTranslation } from './i18n/TranslationProvider.
 import { SystemStatusBanner, SystemStatusProvider } from './system/SystemStatusProvider.jsx';
 import { retryImport } from './utils/retryImport.js';
 import './styles.css';
+import './medium-sizing.css';
 
 const AdminDashboard = lazy(() => retryImport(() => import('./AdminDashboard.jsx')));
 const PublicSite = lazy(() => retryImport(() => import('./PublicSite.jsx')));

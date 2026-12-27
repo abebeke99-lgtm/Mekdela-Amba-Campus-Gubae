@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { api } from '../services/api.js';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
-import { birthYearRange } from '../../shared/ethiopianCalendar.js';
 
 const namePattern = /^[\p{L}\p{M} ]+$/u;
 
@@ -42,8 +41,7 @@ function validateForm(values) {
     errors.spiritualName = 'Spiritual name must use Amharic (Ethiopic) or English letters.';
   }
   if (birthYear != null) {
-    const range = birthYearRange();
-    if (!Number.isInteger(birthYear) || String(values.birthYear).length !== 4 || birthYear < range.minimum || birthYear > range.maximum) {
+    if (!Number.isInteger(birthYear) || String(values.birthYear).length !== 4) {
       errors.birthYear = 'Birth Year (E.C.) must be a valid 4-digit year.';
     }
   }
@@ -214,7 +212,7 @@ export default function StudentInformationEditor({
             </label>
             <label>
               <span>{t('Birth Year (E.C.)')}</span>
-              <input ref={refFor('birthYear')} name="birthYear" type="number" inputMode="numeric" value={values.birthYear} onChange={(event) => updateField({ target: { name: 'birthYear', value: event.target.value.replace(/[^0-9]/g, '').slice(0, 4) } })} min={birthYearRange().minimum} max={birthYearRange().maximum} step="1" aria-invalid={Boolean(errors.birthYear)} />
+              <input ref={refFor('birthYear')} name="birthYear" type="number" inputMode="numeric" value={values.birthYear} onChange={(event) => updateField({ target: { name: 'birthYear', value: event.target.value.replace(/[^0-9]/g, '').slice(0, 4) } })} step="1" aria-invalid={Boolean(errors.birthYear)} />
               {renderError('birthYear')}
             </label>
           </div>

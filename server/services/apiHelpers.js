@@ -13,21 +13,19 @@ export function normalizeStudentEmail(email) {
   return normalized || null;
 }
 
-async function findExistingStudent(database, identity) {
+export async function requireActiveYear(database, yearId) {
   const result = await database.query(
-    `SELECT id,
-            CASE WHEN phone_number = $1 THEN 'phoneNumber' ELSE 'email' END AS duplicate_field
-     FROM students
-     WHERE phone_number = $1
-        OR ($2::text IS NOT NULL AND lower(btrim(email)) = $2)
-     ORDER BY CASE WHEN phone_number = $1 THEN 0 ELSE 1 END
-     LIMIT 1`,
-    [identity.phoneNumber, identity.email],
+    'SELECT id FROM years WHERE id = $1 AND is_active = TRUE',
+    [yearId],
   );
-  return result.rows[0] || null;
+  if (!result.rowCount) {
+    throw new HttpError(400, 'Choose an active year.', {
+      fieldErrors: { registrationYearId: 'Select an active year.' },
+    });
+  }
 }
 
-function studentDuplicateError(existing) {
+export function studentDuplicateError(existing) {
   const field = existing.duplicate_field;
   return new HttpError(409, 'Student already registered.', {
     existingStudentId: existing.id,
@@ -38,16 +36,43 @@ function studentDuplicateError(existing) {
   });
 }
 
-export async function createStudentWithDuplicateCheck(database, input, create) {
-  const identity = {
+export function normalizeStudentIdentity(input) {
+  return {
     phoneNumber: normalizePhone(input.phoneNumber),
     email: normalizeStudentEmail(input.email),
   };
-  const existing = await findExistingStudent(database, identity);
+}
+
+export async function findExistingStudent(database, identity) {
+  return findExistingStudentRecord(database, identity);
+}
+
+async function findExistingStudentRecord(database, identity) {
+  const result = await database.query(
+    `SELECT id, duplicate_field
+     FROM (
+       SELECT id, 'phoneNumber'::text AS duplicate_field
+       FROM students WHERE phone_number = $1
+       UNION ALL
+       SELECT id, 'email'::text AS duplicate_field
+       FROM students WHERE email = $2
+     ) candidates
+     ORDER BY CASE WHEN duplicate_field = 'phoneNumber' THEN 0 ELSE 1 END
+     LIMIT 1`,
+    [identity.phoneNumber, identity.email],
+  );
+  return result.rows[0] || null;
+}
+
+export async function createStudentWithDuplicateCheck(database, input, create, preflight = null) {
+  const identity = preflight?.identity || normalizeStudentIdentity(input);
+  const existing = preflight && Object.hasOwn(preflight, 'existing')
+    ? preflight.existing
+    : await findExistingStudent(database, identity);
   if (existing) throw studentDuplicateError(existing);
 
   try {
-    return await create(identity);
+    return await create(identity, preflight?.passwordHash);
   } catch (error) {
     if (error?.code !== '23505' || !studentIdentityConstraints.has(error.constraint)) throw error;
     const concurrentDuplicate = await findExistingStudent(database, identity);
@@ -116,6 +141,8 @@ export function studentRecord(row) {
     email: row.email,
     gender: row.gender,
     yearLevel: row.year_level,
+    registrationYearId: row.registration_year_id,
+    registrationYear: row.registration_year,
     departmentId: row.department_id,
     department: row.department_id ? { id: row.department_id, name: row.department_name } : null,
     departmentName: row.department_name,
@@ -162,7 +189,8 @@ export async function findStudent(database, studentId) {
             ${middleNameColumn} AS middle_name, s.last_name,
             s.spiritual_name, s.birth_year,
             s.phone_number, ${emailColumn} AS email, s.is_active,
-            s.gender, s.year_level,
+            s.gender, s.year_level, s.registration_year_id,
+            y.year AS registration_year,
             s.department_id, d.name AS department_name,
             s.region_id, r.name AS region_name,
             s.zone_id, z.name AS zone_name,
@@ -170,6 +198,7 @@ export async function findStudent(database, studentId) {
             s.registration_status, s.created_at, s.updated_at
      FROM students s
      LEFT JOIN departments d ON d.id = s.department_id
+     LEFT JOIN years y ON y.id = s.registration_year_id
      JOIN regions r ON r.id = s.region_id
      JOIN zones z ON z.id = s.zone_id
      JOIN woredas w ON w.id = s.woreda_id
@@ -241,31 +270,58 @@ export async function requireActiveDepartment(database, departmentId) {
   }
 }
 
+export async function requireActiveReferences(database, departmentId, yearId) {
+  const result = await database.query(
+    `SELECT
+       (SELECT id FROM departments WHERE id = $1 AND is_active = TRUE) AS department_id,
+       (SELECT name FROM departments WHERE id = $1 AND is_active = TRUE) AS department_name,
+       (SELECT id FROM years WHERE id = $2 AND is_active = TRUE) AS year_id,
+       (SELECT year FROM years WHERE id = $2 AND is_active = TRUE) AS year`,
+    [departmentId, yearId],
+  );
+  const references = result.rows[0];
+  if (!references.department_id) {
+    throw new HttpError(400, 'Choose an active department.', {
+      fieldErrors: { departmentId: 'Choose an active department.' },
+    });
+  }
+  if (!references.year_id) {
+    throw new HttpError(400, 'Choose an active year.', {
+      fieldErrors: { registrationYearId: 'Select an active year.' },
+    });
+  }
+  return references;
+}
+
 export async function resolveLocationNames(database, { regionName, zoneName, woredaName }) {
-  const region = await database.query(
-    `INSERT INTO regions (name)
-     VALUES ($1)
-     ON CONFLICT (lower(name)) DO UPDATE SET name = regions.name
-     RETURNING id`,
-    [regionName],
+  const result = await database.query(
+    `WITH region AS (
+       INSERT INTO regions (name)
+       VALUES ($1)
+       ON CONFLICT (lower(name)) DO UPDATE SET name = regions.name
+       RETURNING id
+     ), zone AS (
+       INSERT INTO zones (name, region_id)
+       SELECT $2, id FROM region
+       ON CONFLICT (region_id, lower(name)) DO UPDATE SET name = zones.name
+       RETURNING id
+     ), woreda AS (
+       INSERT INTO woredas (name, zone_id)
+       SELECT $3, id FROM zone
+       ON CONFLICT (zone_id, lower(name)) DO UPDATE SET name = woredas.name
+       RETURNING id
+     )
+     SELECT
+       (SELECT id FROM region) AS region_id,
+       (SELECT id FROM zone) AS zone_id,
+       (SELECT id FROM woreda) AS woreda_id`,
+    [regionName, zoneName, woredaName],
   );
-  const regionId = region.rows[0].id;
-  const zone = await database.query(
-    `INSERT INTO zones (name, region_id)
-     VALUES ($1, $2)
-     ON CONFLICT (region_id, lower(name)) DO UPDATE SET name = zones.name
-     RETURNING id`,
-    [zoneName, regionId],
-  );
-  const zoneId = zone.rows[0].id;
-  const woreda = await database.query(
-    `INSERT INTO woredas (name, zone_id)
-     VALUES ($1, $2)
-     ON CONFLICT (zone_id, lower(name)) DO UPDATE SET name = woredas.name
-     RETURNING id`,
-    [woredaName, zoneId],
-  );
-  return { regionId, zoneId, woredaId: woreda.rows[0].id };
+  return {
+    regionId: result.rows[0].region_id,
+    zoneId: result.rows[0].zone_id,
+    woredaId: result.rows[0].woreda_id,
+  };
 }
 
 export async function transaction(callback) {

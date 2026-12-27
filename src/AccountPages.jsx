@@ -8,11 +8,9 @@ import PasswordField from './components/PasswordField.jsx';
 import FooterCredit from './components/FooterCredit.jsx';
 import loginCrest from './assets/login-crest.png';
 import { api } from './services/api.js';
-import { subscribeToDepartmentUpdates } from './services/departmentEvents.js';
 import { passwordLengthError } from './utils/passwordValidation.js';
 import { GENDER_OPTIONS } from './utils/studentFields.js';
 import { YEAR_LEVELS } from '../shared/yearLevels.js';
-import { birthYearRange } from '../shared/ethiopianCalendar.js';
 import { translateText, useTranslation } from './i18n/TranslationProvider.jsx';
 import './account-pages.css';
 
@@ -202,6 +200,11 @@ export function RegistrationPage() {
   const [departmentId, setDepartmentId] = useState('');
   const [departmentRetry, setDepartmentRetry] = useState(0);
   const [loadingDepartments, setLoadingDepartments] = useState(true);
+  const [years, setYears] = useState([]);
+  const [yearError, setYearError] = useState('');
+  const [registrationYearId, setRegistrationYearId] = useState('');
+  const [yearRetry, setYearRetry] = useState(0);
+  const [loadingYears, setLoadingYears] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
@@ -222,21 +225,20 @@ export function RegistrationPage() {
     return () => controller.abort();
   }, [departmentRetry]);
 
-  useEffect(() => subscribeToDepartmentUpdates(() => {
-    setDepartmentRetry((attempt) => attempt + 1);
-  }), []);
-
   useEffect(() => {
-    function refreshVisibleRegistrationOptions() {
-      if (document.visibilityState === 'visible') {
-        setDepartmentRetry((attempt) => attempt + 1);
-      }
-    }
-    window.addEventListener('focus', refreshVisibleRegistrationOptions);
-    return () => {
-      window.removeEventListener('focus', refreshVisibleRegistrationOptions);
-    };
-  }, []);
+    const controller = new AbortController();
+    setLoadingYears(true);
+    setYearError('');
+    api.publicYears(controller.signal)
+      .then(setYears)
+      .catch((requestError) => {
+        if (requestError?.name !== 'AbortError') setYearError(requestError?.message || 'Unable to load years. Please retry.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingYears(false);
+      });
+    return () => controller.abort();
+  }, [yearRetry]);
 
   async function submit(event) {
     event.preventDefault();
@@ -270,9 +272,7 @@ export function RegistrationPage() {
     else if (Array.from(spiritualName).length < 2) nextErrors.spiritualName = 'Spiritual name must be at least 2 characters.';
     else if (Array.from(spiritualName).length > 100) nextErrors.spiritualName = 'Spiritual name must be 100 characters or fewer.';
     else if (!/^[\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]+$/u.test(spiritualName)) nextErrors.spiritualName = 'Spiritual name must use Amharic (Ethiopic) or English letters.';
-    const { minimum: minimumBirthYear, maximum: maximumBirthYear } = birthYearRange();
     if (!Number.isInteger(birthYear) || String(values.birthYear || '').length !== 4) nextErrors.birthYear = 'Birth Year (E.C.) must be a 4-digit year.';
-    else if (birthYear < minimumBirthYear || birthYear > maximumBirthYear) nextErrors.birthYear = t('Birth Year (E.C.) must be between {minimum} and {maximum}.', { minimum: minimumBirthYear, maximum: maximumBirthYear });
     if (!email) nextErrors.email = 'Email is required.';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) nextErrors.email = 'Enter a valid email address.';
     if (!/^0[79][0-9]{8}$/.test(phoneNumber)) {
@@ -281,6 +281,7 @@ export function RegistrationPage() {
     if (!GENDER_OPTIONS.some((option) => option.value === gender)) nextErrors.gender = 'Please select M or F.';
     if (!YEAR_LEVELS.includes(yearLevel)) nextErrors.yearLevel = 'Select a year level.';
     if (!departmentId) nextErrors.departmentId = 'Select a department.';
+    if (!registrationYearId) nextErrors.registrationYearId = 'Select a year.';
     const passwordError = passwordLengthError(String(values.password || ''));
     if (passwordError) nextErrors.password = passwordError;
     for (const [field, label] of [
@@ -311,6 +312,7 @@ export function RegistrationPage() {
         gender,
         yearLevel,
         departmentId,
+        registrationYearId,
         regionName: String(values.regionName || '').trim(),
         zoneName: String(values.zoneName || '').trim(),
         woredaName: String(values.woredaName || '').trim(),
@@ -376,7 +378,7 @@ export function RegistrationPage() {
             </label>
             <label>
               <span>{t('Birth Year (E.C.)')}</span>
-              <input name="birthYear" type="number" inputMode="numeric" min={birthYearRange().minimum} max={birthYearRange().maximum} step="1" required aria-invalid={Boolean(fieldErrors.birthYear)} onChange={(event) => {
+              <input name="birthYear" type="number" inputMode="numeric" step="1" required aria-invalid={Boolean(fieldErrors.birthYear)} onChange={(event) => {
                 event.target.value = event.target.value.replace(/[^0-9]/g, '').slice(0, 4);
                 setFieldErrors((current) => ({ ...current, birthYear: undefined }));
               }} />
@@ -428,6 +430,27 @@ export function RegistrationPage() {
             <div className="account-reference-error" role="status"><span>{t('No active departments are available.')}</span><button type="button" onClick={() => setDepartmentRetry((attempt) => attempt + 1)}>{t('Refresh')}</button></div>
           )}
           {fieldErrors.departmentId && <small className="account-field-error">{t(fieldErrors.departmentId)}</small>}
+          <SelectField
+            label="Year (E.C.)"
+            name="registrationYearId"
+            value={registrationYearId}
+            options={years.map((year) => ({ id: year.id, name: String(year.year) }))}
+            disabled={loadingYears || years.length === 0}
+            required
+            invalid={Boolean(fieldErrors.registrationYearId)}
+            placeholder={loadingYears ? 'Loading years…' : 'Select a year'}
+            loading={loadingYears}
+            loadingLabel="Loading years…"
+            onChange={(event) => {
+              setRegistrationYearId(event.target.value);
+              setFieldErrors((current) => ({ ...current, registrationYearId: undefined }));
+            }}
+          />
+          {yearError && <ReferenceError message={yearError} onRetry={() => setYearRetry((attempt) => attempt + 1)} />}
+          {!loadingYears && !yearError && !years.length && (
+            <div className="account-reference-error" role="status"><span>{t('No active years are available.')}</span><button type="button" onClick={() => setYearRetry((attempt) => attempt + 1)}>{t('Refresh')}</button></div>
+          )}
+          {fieldErrors.registrationYearId && <small className="account-field-error">{t(fieldErrors.registrationYearId)}</small>}
           <label>
             <span>{t('Year Level')}</span>
             <select name="yearLevel" defaultValue="" required aria-invalid={Boolean(fieldErrors.yearLevel)} onChange={() => setFieldErrors((current) => ({ ...current, yearLevel: undefined }))}>
@@ -496,7 +519,7 @@ export function RegistrationPage() {
             type="submit"
             disabled={submitting || loadingDepartments || !departments.length || !departmentId}
           >
-            {submitting ? t('Submitting registration…') : t('Create Student Account')} <ArrowRight size={17} />
+            {submitting ? t('Creating...') : t('Create Student Account')} <ArrowRight size={17} />
           </button>
         </form>
         <div className="account-registration-footer">

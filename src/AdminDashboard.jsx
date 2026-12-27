@@ -44,13 +44,13 @@ import StudentInformationView from './components/StudentInformationView.jsx';
 import FooterCredit from './components/FooterCredit.jsx';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import { notifyDepartmentsUpdated } from './services/departmentEvents.js';
+import { notifyYearsUpdated } from './services/yearEvents.js';
 import { passwordLengthError } from './utils/passwordValidation.js';
 import { GENDER_OPTIONS, genderLabel } from './utils/studentFields.js';
 import { YEAR_LEVELS } from '../shared/yearLevels.js';
-import { birthYearRange } from '../shared/ethiopianCalendar.js';
 import './admin.css';
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 40;
 const STUDENT_TABLE_COLUMNS = [
   ['First Name', 'firstName'],
   ['Middle Name', 'middleName'],
@@ -61,15 +61,17 @@ const STUDENT_TABLE_COLUMNS = [
   ['Mobile Number', 'phoneNumber'],
   ['Gender', 'gender'],
   ['Department', 'department'],
+  ['Year (E.C.)', 'registrationYear'],
   ['Year Level', 'yearLevel'],
   ['Region', 'region'],
   ['Zone', 'zone'],
   ['Woreda', 'woreda'],
 ];
-const STUDENT_TABLE_WIDTHS = [48, 86, 86, 86, 150, 85, 125, 95, 70, 115, 85, 85, 85, 85, 140];
+const STUDENT_TABLE_WIDTHS = [48, 86, 86, 86, 150, 85, 125, 95, 70, 115, 85, 85, 85, 85, 85, 140];
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: LayoutDashboard },
   { label: 'Department Management', icon: Building2 },
+  { label: 'Year Management (E.C.)', icon: CalendarDays },
   { label: 'User Management', icon: Users },
   { label: 'Student Information', icon: GraduationCap },
   { label: 'Message Management', icon: Mail },
@@ -125,20 +127,18 @@ function validateStudentFields(values, includeCreateFields = false) {
     if (!spiritualName) errors.spiritualName = 'Spiritual name is required.';
     else if (Array.from(spiritualName).length < 2 || Array.from(spiritualName).length > 100) errors.spiritualName = 'Spiritual name must be 2-100 characters.';
     else if (!/^[\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]+$/u.test(spiritualName)) errors.spiritualName = 'Spiritual name must use Amharic (Ethiopic) or English letters.';
-    const range = birthYearRange();
     if (!Number.isInteger(birthYear) || String(values.birthYear).length !== 4) errors.birthYear = 'Birth Year (E.C.) must be a 4-digit year.';
-    else if (birthYear < range.minimum || birthYear > range.maximum) errors.birthYear = 'Birth Year (E.C.) must be in the allowed range.';
   } else if (spiritualName && (!/^[\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]+$/u.test(spiritualName) || Array.from(spiritualName).length < 2 || Array.from(spiritualName).length > 100)) {
     errors.spiritualName = 'Spiritual name must use Amharic (Ethiopic) or English letters.';
   } else if (birthYear != null) {
-    const range = birthYearRange();
-    if (!Number.isInteger(birthYear) || String(values.birthYear).length !== 4 || birthYear < range.minimum || birthYear > range.maximum) {
+    if (!Number.isInteger(birthYear) || String(values.birthYear).length !== 4) {
       errors.birthYear = 'Birth Year (E.C.) must be a valid 4-digit year.';
     }
   }
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Enter a valid email address.';
   if (!/^0[79][0-9]{8}$/.test(phoneNumber)) errors.phoneNumber = 'Enter 10 digits starting with 09 or 07.';
   if (!String(values.departmentId || '').trim()) errors.departmentId = 'Select a department.';
+  if (includeCreateFields && !String(values.registrationYearId || '').trim()) errors.registrationYearId = 'Select a year.';
   if (!YEAR_LEVELS.includes(values.yearLevel)) errors.yearLevel = 'Select a year level.';
   for (const [field, label] of [
     ['regionName', 'Region'],
@@ -173,7 +173,9 @@ export default function AdminDashboard() {
   const [activePage, setActivePage] = useState('Dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [departments, setDepartments] = useState([]);
+  const [years, setYears] = useState([]);
   const [departmentId, setDepartmentId] = useState('');
+  const [registrationYearFilter, setRegistrationYearFilter] = useState('');
   const [yearLevelFilter, setYearLevelFilter] = useState('');
   const [genderFilter, setGenderFilter] = useState('');
   const [search, setSearch] = useState('');
@@ -191,6 +193,9 @@ export default function AdminDashboard() {
   const [loadingDepartments, setLoadingDepartments] = useState(false);
   const [departmentManagementError, setDepartmentManagementError] = useState('');
   const [departmentRefreshKey, setDepartmentRefreshKey] = useState(0);
+  const [loadingYears, setLoadingYears] = useState(false);
+  const [yearManagementError, setYearManagementError] = useState('');
+  const [yearRefreshKey, setYearRefreshKey] = useState(0);
   const [savingStudent, setSavingStudent] = useState(false);
   const [deletingStudentId, setDeletingStudentId] = useState(null);
   const deletingStudentRef = useRef(false);
@@ -283,6 +288,24 @@ export default function AdminDashboard() {
   useEffect(() => {
     if (session.status !== 'authenticated') return undefined;
     const controller = new AbortController();
+    setLoadingYears(true);
+    setYearManagementError('');
+    api.years(controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setYears(items);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted && error.name !== 'AbortError') setYearManagementError(error.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingYears(false);
+      });
+    return () => controller.abort();
+  }, [session.status, yearRefreshKey]);
+
+  useEffect(() => {
+    if (session.status !== 'authenticated') return undefined;
+    const controller = new AbortController();
     api.dashboardStatistics(controller.signal)
       .then((payload) => {
         setStatistics(payload?.statistics || payload?.stats || payload?.data?.statistics || payload?.data?.stats || payload?.data || payload);
@@ -320,6 +343,7 @@ export default function AdminDashboard() {
     const timer = window.setTimeout(() => {
       api.students({
         departmentId,
+        year: registrationYearFilter,
         yearLevel: yearLevelFilter,
         gender: genderFilter,
         search,
@@ -343,7 +367,7 @@ export default function AdminDashboard() {
         .finally(() => { if (!controller.signal.aborted) setLoadingStudents(false); });
     }, 160);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [session.status, activePage, departmentId, yearLevelFilter, genderFilter, search, page, studentSortBy, studentSortOrder, refreshKey]);
+  }, [session.status, activePage, departmentId, registrationYearFilter, yearLevelFilter, genderFilter, search, page, studentSortBy, studentSortOrder, refreshKey]);
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const selectedDepartment = useMemo(
@@ -381,6 +405,7 @@ export default function AdminDashboard() {
     try {
       const records = await api.allStudents({
         departmentId,
+        year: registrationYearFilter,
         yearLevel: yearLevelFilter,
         gender: genderFilter,
         search,
@@ -417,6 +442,7 @@ export default function AdminDashboard() {
         await action.run(records, selectedDepartment, language, {
           yearLevel: yearLevelFilter,
           gender: genderFilter,
+          year: registrationYearFilter,
         });
         setNotice({ type: 'success', text: action.message, values: { count: records.length } });
       }
@@ -452,7 +478,11 @@ export default function AdminDashboard() {
         woredaName: values.woredaName.trim(),
       };
       if (role === 'admin') await api.updateAdminUser(id, profile);
-      else await api.updateStudent(id, { ...profile, registrationStatus: values.registrationStatus });
+      else await api.updateStudent(id, {
+        ...profile,
+        registrationYearId: values.registrationYearId,
+        registrationStatus: values.registrationStatus,
+      });
       setModal(null);
       setNotice({ type: 'success', text: role === 'admin' ? 'Administrator profile updated.' : 'Student record updated.' });
       setRefreshKey((key) => key + 1);
@@ -483,6 +513,7 @@ export default function AdminDashboard() {
         email: values.email.trim() || null,
         phoneNumber: values.phoneNumber.trim(),
         departmentId: values.departmentId,
+        registrationYearId: values.registrationYearId,
         gender: values.gender,
         yearLevel: values.yearLevel,
         regionName: values.regionName.trim(),
@@ -614,10 +645,10 @@ export default function AdminDashboard() {
           {!noticeDisplayedInline && <AppNotice notice={notice} onDismiss={() => setNotice(null)} />}
           {!dashboard && <div className="admin-workspace table-only">
             <section className="admin-table-section">
-              <div className="admin-toolbar"><label className="admin-search"><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={t('Search students by name, email, phone, or gender')} aria-label={t('Search student records')} /></label><label className="admin-department-filter"><span>{t('Department')}</span><Select value={departmentId} onChange={(value) => { setDepartmentId(value); setPage(1); }} items={departments} placeholder="All Departments" disabled={loadingDepartments} allowInactive /></label><label className="admin-year-level-filter"><span>{t('Year Level')}</span><select value={yearLevelFilter} onChange={(event) => { setYearLevelFilter(event.target.value); setPage(1); }} aria-label={t('Filter by year level')}><option value="">{t('All Year Levels')}</option>{YEAR_LEVELS.map((level) => <option key={level} value={level}>{t(level)}</option>)}</select></label><label className="admin-year-level-filter"><span>{t('Gender')}</span><select value={genderFilter} onChange={(event) => { setGenderFilter(event.target.value); setPage(1); }} aria-label={t('Filter by gender')}><option value="">{t('All Genders')}</option>{GENDER_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{t(label)}</option>)}</select></label><div className="admin-export-actions">
+              <div className="admin-toolbar"><label className="admin-search"><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={t('Search students by name, email, phone, or gender')} aria-label={t('Search student records')} /></label><label className="admin-department-filter"><span>{t('Department')}</span><Select value={departmentId} onChange={(value) => { setDepartmentId(value); setPage(1); }} items={departments} placeholder="All Departments" disabled={loadingDepartments} allowInactive /></label><label className="admin-year-level-filter"><span>{t('Year (E.C.)')}</span><Select value={registrationYearFilter} onChange={(value) => { setRegistrationYearFilter(value); setPage(1); }} items={[...years].sort((a, b) => b.year - a.year).map((year) => ({ id: String(year.year), name: String(year.year), isActive: year.isActive }))} placeholder="All Years" disabled={loadingYears} allowInactive /></label><label className="admin-year-level-filter"><span>{t('Year Level')}</span><select value={yearLevelFilter} onChange={(event) => { setYearLevelFilter(event.target.value); setPage(1); }} aria-label={t('Filter by year level')}><option value="">{t('All Year Levels')}</option>{YEAR_LEVELS.map((level) => <option key={level} value={level}>{t(level)}</option>)}</select></label><label className="admin-year-level-filter"><span>{t('Gender')}</span><select value={genderFilter} onChange={(event) => { setGenderFilter(event.target.value); setPage(1); }} aria-label={t('Filter by gender')}><option value="">{t('All Genders')}</option>{GENDER_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{t(label)}</option>)}</select></label><div className="admin-export-actions">
                 <button className="admin-export-button admin-export-word" type="button" onClick={() => exportRecords('word')} disabled={exporting === 'word'}><FileText size={16} />{exporting === 'word' ? t('Preparing...') : t('Export to Word (.docx)')}</button>
                 <button className="admin-export-button admin-export-svg" type="button" onClick={() => exportRecords('svg')} disabled={exporting === 'svg'}><Image size={16} />{exporting === 'svg' ? t('Preparing...') : t('Export to SVG (.svg)')}</button>
-                <button className="admin-export-button admin-export-excel" type="button" onClick={() => exportRecords('excel')} disabled={exporting === 'excel'}><FileSpreadsheet size={16} />{exporting === 'excel' ? t('Preparing...') : t('Export to Excel (.xlsx)')}</button>
+                <button className="admin-export-button admin-export-excel" type="button" onClick={() => exportRecords('excel')} disabled={exporting === 'excel'}><FileSpreadsheet size={16} />{exporting === 'excel' ? t('Preparing...') : t('Download Excel')}</button>
                 <button className="admin-export-button admin-export-excel" type="button" onClick={() => exportRecords('csv')} disabled={exporting === 'csv'}><FileSpreadsheet size={16} />{exporting === 'csv' ? t('Preparing...') : t('Export to CSV (.csv)')}</button>
                 <button className="admin-export-button admin-export-word" type="button" onClick={() => exportRecords('pdf')} disabled={exporting === 'pdf'}><Printer size={16} />{exporting === 'pdf' ? t('Preparing...') : t('Print / Save as PDF')}</button>
               </div><span className="admin-date"><CalendarDays size={15} />{t('Today')}: {today}</span></div>
@@ -647,6 +678,7 @@ export default function AdminDashboard() {
                     phoneNumber: student.phoneNumber,
                     gender: student.gender ? t(genderLabel(student.gender)) : null,
                     department: departmentName(student),
+                    registrationYear: student.registrationYear ?? '—',
                     yearLevel: student.yearLevel ? t(student.yearLevel) : null,
                     region: studentField(student, 'region'),
                     zone: studentField(student, 'zone'),
@@ -666,7 +698,7 @@ export default function AdminDashboard() {
                   </tr>;
                 })}
               </tbody></table></div>
-              <footer className="admin-table-footer"><span>{t('Showing')} <strong>{displayStart} {t('to')} {displayEnd}</strong> {t('of')} <strong>{total}</strong> {t('students')}</span><div><button aria-label={t('Previous page')} onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={page <= 1 || loadingStudents}><ArrowLeft size={15} />{t('Previous')}</button>{visiblePages.map((number) => <button key={number} className={number === page ? 'current' : ''} onClick={() => setPage(number)} disabled={loadingStudents}>{number}</button>)}{hasMorePages && <><span>...</span><button onClick={() => setPage(pageCount)} disabled={loadingStudents}>{pageCount}</button></>}<button aria-label={t('Next page')} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} disabled={page >= pageCount || loadingStudents}>{t('Next')}<ArrowRight size={15} /></button></div></footer>
+              <footer className="admin-table-footer"><span>{t('Showing')} <strong>{displayStart} {t('to')} {displayEnd}</strong> {t('of')} <strong>{total}</strong> {t('students')}</span><div><button aria-label={t('Previous page')} onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={page <= 1 || loadingStudents}><ArrowLeft size={15} />{t('Previous')}</button>{visiblePages.map((number) => <button key={number} className={number === page ? 'current' : ''} onClick={() => setPage(number)} disabled={loadingStudents}>{number}</button>)}{hasMorePages && <><span>...</span><button onClick={() => setPage(pageCount)} disabled={loadingStudents}>{pageCount}</button></>}<span>{t('Page')} {page} {t('of')} {pageCount}</span><button aria-label={t('Next page')} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} disabled={page >= pageCount || loadingStudents}>{t('Next')}<ArrowRight size={15} /></button></div></footer>
             </section>
           </div>}
 
@@ -688,6 +720,20 @@ export default function AdminDashboard() {
             onRetry={() => setDepartmentRefreshKey((key) => key + 1)}
             onRefresh={() => {
               setDepartmentRefreshKey((key) => key + 1);
+              setRefreshKey((key) => key + 1);
+            }}
+          />
+          <footer className="admin-system-footer"><span className={`connection-dot ${connection}`} /><span>{t('System Status')}: {t(connection === 'connected' ? 'API connected' : connection === 'issue' ? 'Connection issue' : 'Checking...')}</span><span className="admin-session-status"><ShieldCheck size={17} />{t('Administrator session secured')}</span></footer>
+        </div>}
+
+        {activePage === 'Year Management (E.C.)' && <div className="admin-page-content">
+          <YearManagement
+            years={years}
+            loading={loadingYears}
+            error={yearManagementError}
+            onRetry={() => setYearRefreshKey((key) => key + 1)}
+            onRefresh={() => {
+              setYearRefreshKey((key) => key + 1);
               setRefreshKey((key) => key + 1);
             }}
           />
@@ -717,7 +763,7 @@ export default function AdminDashboard() {
         <FooterCredit />
       </main>
 
-      {modal && <StudentModal key={`${modal.type}-${modal.student?.id || modal.studentId || 'new'}-${modal.loading ? 'loading' : 'ready'}`} modal={modal} departments={departments} saving={savingStudent} onClose={() => { if (!savingStudent) setModal(null); }} onSave={saveStudent} onCreate={createStudent} onLoadStudent={modal.type === 'editAdmin' ? loadAdminDetails : loadStudentDetails} onEditStudent={(studentId) => loadStudentDetails(studentId, 'edit')} />}
+      {modal && <StudentModal key={`${modal.type}-${modal.student?.id || modal.studentId || 'new'}-${modal.loading ? 'loading' : 'ready'}`} modal={modal} departments={departments} years={years} saving={savingStudent} onClose={() => { if (!savingStudent) setModal(null); }} onSave={saveStudent} onCreate={createStudent} onLoadStudent={modal.type === 'editAdmin' ? loadAdminDetails : loadStudentDetails} onEditStudent={(studentId) => loadStudentDetails(studentId, 'edit')} />}
     </div>
   );
 }
@@ -967,6 +1013,205 @@ function DepartmentManagement({
   );
 }
 
+function YearManagement({
+  years,
+  loading,
+  error,
+  onRetry,
+  onRefresh,
+}) {
+  const { t, language } = useTranslation();
+  const [yearModal, setYearModal] = useState(null);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [saving, setSaving] = useState(false);
+  const [savingId, setSavingId] = useState('');
+  const [modalError, setModalError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
+  const pageSize = 8;
+  const activeYears = years.filter((year) => year.isActive).length;
+  const inactiveYears = years.length - activeYears;
+  const normalizedSearch = search.trim();
+  const filteredYears = years.filter((year) => (
+    (!normalizedSearch || String(year.year).includes(normalizedSearch))
+    && (statusFilter === 'all' || year.isActive === (statusFilter === 'active'))
+  ));
+  const pageCount = Math.max(1, Math.ceil(filteredYears.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pageYears = filteredYears.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  function formatDate(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+      ? '—'
+      : new Intl.DateTimeFormat(language === 'am' ? 'am-ET' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  }
+
+  async function saveYear({ id, year, isActive }) {
+    if (saving) return;
+    const current = id ? years.find((item) => item.id === id) : null;
+    if (current && current.isActive !== isActive
+      && !window.confirm(t('Are you sure you want to {action} “{name}”?', { action: t(isActive ? 'activate' : 'deactivate'), name: String(current.year) }))) return;
+    setSaving(true);
+    setModalError('');
+    try {
+      if (id) await api.updateYear(id, year, isActive);
+      else await api.createYear(year, isActive);
+      setYearModal(null);
+      setActionError('');
+      setActionNotice(id ? 'Year updated successfully.' : 'Year created successfully.');
+      notifyYearsUpdated();
+      onRefresh();
+    } catch (requestError) {
+      setModalError(requestError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleYear(year) {
+    if (savingId || saving) return;
+    const nextIsActive = !year.isActive;
+    if (!window.confirm(t('Are you sure you want to {action} “{name}”?', { action: t(nextIsActive ? 'activate' : 'deactivate'), name: String(year.year) }))) return;
+    setSavingId(year.id);
+    setActionError('');
+    setActionNotice('');
+    try {
+      await api.setYearStatus(year.id, nextIsActive);
+      setActionNotice(nextIsActive ? 'Year activated successfully.' : 'Year deactivated successfully.');
+      notifyYearsUpdated();
+      onRefresh();
+    } catch (requestError) {
+      setActionError(requestError.message);
+    } finally {
+      setSavingId('');
+    }
+  }
+
+  async function deleteYear(year) {
+    if (savingId || saving || Number(year.studentCount) > 0) return;
+    if (!window.confirm(t('Delete “{name}”? This action cannot be undone.', { name: String(year.year) }))) return;
+    setSavingId(year.id);
+    setActionError('');
+    setActionNotice('');
+    try {
+      await api.deleteYear(year.id);
+      setActionNotice('Year deleted successfully.');
+      notifyYearsUpdated();
+      onRefresh();
+    } catch (requestError) {
+      setActionError(requestError.message);
+    } finally {
+      setSavingId('');
+    }
+  }
+
+  return (
+    <section className="admin-department-management admin-year-management" aria-label={t('Year Management (E.C.)')}>
+      <header className="admin-department-management-header">
+        <button className="admin-primary" type="button" onClick={() => { setModalError(''); setYearModal({ year: null }); }}>+ {t('Add Year')}</button>
+      </header>
+      <div className="admin-department-counts" aria-label={t('Year totals')}>
+        <DepartmentStat icon={CalendarDays} label={t('Total')} value={(loading || error) && years.length === 0 ? '—' : years.length} />
+        <DepartmentStat icon={CheckCircle2} label={t('Active')} value={(loading || error) && years.length === 0 ? '—' : activeYears} tone="active" />
+        <DepartmentStat icon={XCircle} label={t('Inactive')} value={(loading || error) && years.length === 0 ? '—' : inactiveYears} tone="inactive" />
+      </div>
+      <div className="admin-department-toolbar">
+        <label className="admin-department-search"><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={t('Search years…')} aria-label={t('Search years')} /></label>
+        <label className="admin-department-filter"><span>{t('Status')}</span><select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}><option value="all">{t('All statuses')}</option><option value="active">{t('Active')}</option><option value="inactive">{t('Inactive')}</option></select></label>
+      </div>
+      {actionError && <p className="admin-department-action-error" role="alert">{t(actionError)}</p>}
+      {actionNotice && <p className="admin-department-action-success" role="status">{t(actionNotice)}</p>}
+      {loading && years.length > 0 && <p className="admin-department-refreshing" role="status"><span className="admin-spinner small" />{t('Refreshing years…')}</p>}
+      <div className="admin-department-table-scroll">
+        <table className="admin-department-table">
+          <thead><tr><th>{t('No.')}</th><th>{t('Year E.C.')}</th><th>{t('Status')}</th><th>{t('Created Date')}</th><th>{t('Updated Date')}</th><th>{t('Actions')}</th></tr></thead>
+          <tbody>
+            {loading && years.length === 0 && <tr><td colSpan="6" className="admin-department-message"><span className="admin-spinner small" />{t('Loading years…')}</td></tr>}
+            {!loading && error && <tr><td colSpan="6" className="admin-department-error-row" role="alert"><span>{t(error)}</span><button className="admin-secondary" type="button" onClick={onRetry}>{t('Retry')}</button></td></tr>}
+            {!loading && !error && years.length === 0 && <tr><td colSpan="6" className="admin-department-message">{t('No years available. Use Add Year to create one.')}</td></tr>}
+            {!loading && !error && years.length > 0 && filteredYears.length === 0 && <tr><td colSpan="6" className="admin-department-message">{t('No years match these filters.')}</td></tr>}
+            {pageYears.map((year, index) => (
+              <tr key={year.id}>
+                <td>{(currentPage - 1) * pageSize + index + 1}</td>
+                <td className="admin-department-name-cell">{year.year}</td>
+                <td><DepartmentStatusBadge isActive={year.isActive} /></td>
+                <td><time dateTime={year.createdAt}>{formatDate(year.createdAt)}</time></td>
+                <td><time dateTime={year.updatedAt}>{formatDate(year.updatedAt)}</time></td>
+                <td className="admin-department-action-cell">
+                  <div className="admin-department-actions">
+                    <button type="button" className="admin-secondary" onClick={() => { setModalError(''); setYearModal({ year }); }} disabled={Boolean(savingId) || saving}>{t('Edit')}</button>
+                    <button type="button" className="admin-secondary" onClick={() => toggleYear(year)} disabled={savingId === year.id || Boolean(saving)}>{savingId === year.id ? t('Saving…') : t(year.isActive ? 'Deactivate' : 'Activate')}</button>
+                    <button type="button" className="admin-secondary danger" onClick={() => deleteYear(year)} disabled={Boolean(savingId) || Boolean(saving) || Number(year.studentCount) > 0} title={t(Number(year.studentCount) > 0 ? 'Cannot delete: {count} students are registered in this year. Deactivate instead.' : 'Delete year', { count: year.studentCount })}>{t('Delete')}</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <footer className="admin-department-footer"><span>{t('Showing')} <strong>{filteredYears.length ? (currentPage - 1) * pageSize + 1 : 0} {t('to')} {Math.min(currentPage * pageSize, filteredYears.length)}</strong> {t('of')} <strong>{filteredYears.length}</strong> {t('years')}</span><div><button type="button" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={currentPage <= 1 || loading}>{t('Previous')}</button><span>{t('Page')} {currentPage} {t('of')} {pageCount}</span><button type="button" onClick={() => setPage((value) => Math.min(pageCount, value + 1))} disabled={currentPage >= pageCount || loading}>{t('Next')}</button></div></footer>
+      {yearModal && <YearModal
+        key={yearModal.year?.id || 'new'}
+        year={yearModal.year}
+        years={years}
+        error={modalError}
+        saving={saving}
+        onClose={() => { if (!saving) setYearModal(null); }}
+        onSave={saveYear}
+      />}
+    </section>
+  );
+}
+
+function YearModal({ year, years, error, saving, onClose, onSave }) {
+  const { t } = useTranslation();
+  const [value, setValue] = useState(year ? String(year.year) : '');
+  const [status, setStatus] = useState(year ? (year.isActive ? 'active' : 'inactive') : 'active');
+  const [yearError, setYearError] = useState('');
+
+  useEffect(() => {
+    function closeOnEscape(event) {
+      if (event.key === 'Escape' && !saving) onClose();
+    }
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [onClose, saving]);
+
+  async function submit(event) {
+    event.preventDefault();
+    const numericYear = Number(value);
+    if (!/^\d{4}$/.test(value) || !Number.isInteger(numericYear)) {
+      setYearError('Year E.C. must be a 4-digit year.');
+      return;
+    }
+    if (years.some((item) => item.id !== year?.id && item.year === numericYear)) {
+      setYearError('This year already exists.');
+      return;
+    }
+    setYearError('');
+    await onSave({ id: year?.id, year: value, isActive: status === 'active' });
+  }
+
+  return <div className="admin-modal-backdrop">
+    <section className="admin-modal admin-department-modal" role="dialog" aria-modal="true" aria-labelledby="year-modal-title">
+      <header>
+        <div><small>{t('YEAR (E.C.)')}</small><h2 id="year-modal-title">{t(year ? 'Edit Year' : 'Add Year')}</h2></div>
+        <button className="admin-close" type="button" aria-label={t('Close dialog')} onClick={onClose} disabled={saving}><X size={18} /></button>
+      </header>
+      <form className="admin-department-modal-form" onSubmit={submit}>
+        <label htmlFor="year-value">{t('Year E.C.')}<input id="year-value" autoFocus value={value} onChange={(event) => { setValue(event.target.value.replace(/[^0-9]/g, '').slice(0, 4)); setYearError(''); }} type="number" inputMode="numeric" step="1" required aria-invalid={Boolean(yearError)} aria-describedby={yearError ? 'year-value-error' : undefined} /></label>
+        {yearError && <small id="year-value-error" className="admin-edit-field-error" role="alert">{t(yearError)}</small>}
+        <label htmlFor="year-status">{t('Status')}<select id="year-status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="active">{t('Active')}</option><option value="inactive">{t('Inactive')}</option></select></label>
+        {error && <p className="admin-form-error" role="alert">{t(error)}</p>}
+        <div className="admin-modal-actions"><button type="button" className="admin-secondary" onClick={onClose} disabled={saving}>{t('Cancel')}</button><button type="submit" className="admin-primary" disabled={saving || !value}>{saving ? t('Saving…') : t('Save')}</button></div>
+      </form>
+    </section>
+  </div>;
+}
+
 function DepartmentStat({ icon: Icon, label, value, tone = 'total' }) {
   return <article className={`admin-department-stat ${tone}`}>
     <span className="admin-department-stat-icon"><Icon size={18} /></span>
@@ -1033,7 +1278,7 @@ function Select({ value, onChange, items, placeholder, disabled, allowInactive =
   return <span className="admin-select-wrap"><select value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} {...accessibility}><option value="">{t(placeholder)}</option>{items.map((item) => <option key={item.id} value={item.id} disabled={!allowInactive && item.isActive === false && String(item.id) !== String(value)}>{item.name}{item.isActive === false ? ` (${t('Inactive')})` : ''}</option>)}</select><ChevronDown size={15} /></span>;
 }
 
-function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, onLoadStudent, onEditStudent }) {
+function StudentModal({ modal, departments, years, saving, onClose, onSave, onCreate, onLoadStudent, onEditStudent }) {
   const { t } = useTranslation();
   const { type } = modal;
   const student = modal.student || {};
@@ -1053,6 +1298,7 @@ function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, o
     gender: student.gender || '',
     yearLevel: student.yearLevel || '',
     departmentId: String(student.departmentId || student.department?.id || ''),
+    registrationYearId: String(student.registrationYearId || ''),
     regionName: student.regionName || student.region?.name || '',
     zoneName: student.zoneName || student.zone?.name || '',
     woredaName: student.woredaName || student.woreda?.name || '',
@@ -1138,6 +1384,10 @@ function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, o
       setFieldErrors({ departmentId: 'Choose a valid department.' });
       return;
     }
+    if (type === 'create' && !years.some((item) => String(item.id) === values.registrationYearId && item.isActive)) {
+      setFieldErrors({ registrationYearId: 'Choose a valid active year.' });
+      return;
+    }
 
     const submittedValues = {
       ...values,
@@ -1189,7 +1439,7 @@ function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, o
                 <label>{t('Last Name')}<input value={values.lastName} onChange={(event) => update('lastName', event.target.value)} maxLength="80" required />{fieldErrors.lastName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.lastName)}</small>}</label>
                 <div className="admin-edit-new-fields">
                   <label>{t('Spiritual Name')}<input value={values.spiritualName} onChange={(event) => update('spiritualName', event.target.value.replace(/[^\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]/gu, ''))} maxLength="100" required={type === 'create'} />{fieldErrors.spiritualName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.spiritualName)}</small>}</label>
-                  <label>{t('Birth Year (E.C.)')}<input value={values.birthYear} onChange={(event) => update('birthYear', event.target.value.replace(/[^0-9]/g, '').slice(0, 4))} type="number" inputMode="numeric" min={birthYearRange().minimum} max={birthYearRange().maximum} step="1" required={type === 'create'} />{fieldErrors.birthYear && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.birthYear)}</small>}</label>
+                  <label>{t('Birth Year (E.C.)')}<input value={values.birthYear} onChange={(event) => update('birthYear', event.target.value.replace(/[^0-9]/g, '').slice(0, 4))} type="number" inputMode="numeric" step="1" required={type === 'create'} />{fieldErrors.birthYear && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.birthYear)}</small>}</label>
                 </div>
                 <label>{t('Email')}<input type="email" value={values.email} onChange={(event) => update('email', event.target.value)} maxLength="254" />{fieldErrors.email && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.email)}</small>}</label>
                 <label>{t('Mobile Number')}<input value={values.phoneNumber} onChange={(event) => update('phoneNumber', event.target.value.replace(/[^0-9]/g, '').slice(0, 10))} type="tel" inputMode="numeric" maxLength="10" required />{fieldErrors.phoneNumber && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.phoneNumber)}</small>}</label>
@@ -1206,6 +1456,7 @@ function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, o
                   {fieldErrors.gender && <small id="admin-edit-gender-error" className="admin-edit-field-error" role="alert">{t(fieldErrors.gender)}</small>}
                 </fieldset>
                 <label>{t('Department')}<Select value={values.departmentId} onChange={(value) => update('departmentId', value)} items={departments} placeholder="Select Department" disabled={!departments.length} aria-invalid={Boolean(fieldErrors.departmentId)} />{fieldErrors.departmentId && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.departmentId)}</small>}</label>
+                <label>{t('Year (E.C.)')}<Select value={values.registrationYearId} onChange={(value) => update('registrationYearId', value)} items={years.map((year) => ({ id: year.id, name: String(year.year), isActive: year.isActive }))} placeholder="Select Year" disabled={!years.length} allowInactive={type !== 'create'} aria-invalid={Boolean(fieldErrors.registrationYearId)} />{fieldErrors.registrationYearId && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.registrationYearId)}</small>}</label>
                 <label>{t('Year Level')}<select value={values.yearLevel} onChange={(event) => update('yearLevel', event.target.value)} aria-invalid={Boolean(fieldErrors.yearLevel)} required><option value="" disabled>{t('Select Year Level')}</option>{YEAR_LEVELS.map((level) => <option key={level} value={level}>{t(level)}</option>)}</select>{fieldErrors.yearLevel && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.yearLevel)}</small>}</label>
                 <label>{t('Region')}<input value={values.regionName} onChange={(event) => update('regionName', event.target.value)} onInvalid={showRequiredLocationError('regionName', 'Region')} maxLength="100" required aria-invalid={Boolean(fieldErrors.regionName)} />{fieldErrors.regionName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.regionName)}</small>}</label>
                 <label>{t('Zone')}<input value={values.zoneName} onChange={(event) => update('zoneName', event.target.value)} onInvalid={showRequiredLocationError('zoneName', 'Zone')} maxLength="100" required aria-invalid={Boolean(fieldErrors.zoneName)} />{fieldErrors.zoneName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.zoneName)}</small>}</label>
@@ -1214,7 +1465,7 @@ function StudentModal({ modal, departments, saving, onClose, onSave, onCreate, o
                 {type === 'edit' && <label>{t('Registration Status')}<select value={values.registrationStatus} onChange={(event) => update('registrationStatus', event.target.value)}><option value="Active">{t('Active')}</option><option value="Registered">{t('Registered')}</option><option value="Pending">{t('Pending')}</option><option value="Not Registered">{t('Not Registered')}</option></select>{fieldErrors.registrationStatus && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.registrationStatus)}</small>}</label>}
                 {formError && <p className="admin-form-error" role="alert">{t(formError)}</p>}
                 {existingStudentId && <button type="button" className="admin-secondary" onClick={() => onLoadStudent(existingStudentId)}>{t('View existing student')}</button>}
-                <div className="admin-modal-actions"><button type="button" className="admin-secondary" onClick={onClose} disabled={saving}>{t('Cancel')}</button><button type="submit" className="admin-primary" disabled={saving}><Check size={16} />{saving ? t('Saving...') : type === 'create' ? t('Create Student Account') : t('Save Changes')}</button></div>
+                <div className="admin-modal-actions"><button type="button" className="admin-secondary" onClick={onClose} disabled={saving}>{t('Cancel')}</button><button type="submit" className="admin-primary" disabled={saving}><Check size={16} />{saving ? t(type === 'create' ? 'Creating...' : 'Saving...') : type === 'create' ? t('Create Student Account') : t('Save Changes')}</button></div>
               </form>}
       </section>
     </div>

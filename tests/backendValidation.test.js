@@ -8,6 +8,7 @@ import {
   adminSystemStatusSchema,
   adminUsernameChangeSchema,
   adminUsernameUpdateSchema,
+  yearCreateSchema,
   managedUserCreateSchema,
   normalizePhone,
   publicStudentRegistrationSchema,
@@ -31,6 +32,7 @@ const validStudent = {
   lastName: 'Bekele',
   spiritualName: 'ቅዱስ አስተር',
   birthYear: 2000,
+  registrationYearId: '3b54c31e-4ee3-4a78-bfbe-cd7bbbc9e55d',
   phoneNumber: '0912345678',
   gender: 'M',
   departmentId: '4aee8dd5-11fa-4e16-a4dd-e682cfa79c40',
@@ -67,6 +69,7 @@ test('new passwords share the eight-character and bcrypt byte limits', () => {
     lastName: validStudent.lastName,
     spiritualName: validStudent.spiritualName,
     birthYear: validStudent.birthYear,
+    registrationYearId: validStudent.registrationYearId,
     email: 'student@example.test',
     phoneNumber: validStudent.phoneNumber,
     gender: validStudent.gender,
@@ -98,6 +101,28 @@ test('new passwords share the eight-character and bcrypt byte limits', () => {
     currentPassword: 'old',
     newPassword: 'é'.repeat(37),
   }).success, false);
+});
+
+test('birth year accepts any four-digit year', () => {
+  const minimum = { ...validStudent, birthYear: 1000 };
+  const maximum = { ...validStudent, birthYear: 9999 };
+  const belowMinimum = { ...validStudent, birthYear: 999 };
+  const aboveMaximum = { ...validStudent, birthYear: 10000 };
+  const negative = { ...validStudent, birthYear: -123 };
+
+  assert.equal(studentCreateSchema.safeParse(minimum).success, true);
+  assert.equal(studentCreateSchema.safeParse(maximum).success, true);
+  assert.equal(studentCreateSchema.safeParse(belowMinimum).success, false);
+  assert.equal(studentCreateSchema.safeParse(aboveMaximum).success, false);
+  assert.equal(studentCreateSchema.safeParse(negative).success, false);
+});
+
+test('year management accepts any four-digit year without a range', () => {
+  for (const year of [0, 2018, 2019, 2020, 2030, 9999]) {
+    assert.equal(yearCreateSchema.safeParse({ year: String(year).padStart(4, '0') }).success, true);
+  }
+  assert.equal(yearCreateSchema.safeParse({ year: 100 }).success, false);
+  assert.equal(yearCreateSchema.safeParse({ year: 10000 }).success, false);
 });
 
 test('student name updates validate Unicode names and reject internal fields', () => {
@@ -315,6 +340,7 @@ test('public registration accepts text location names but rejects IDs and role o
     lastName,
     spiritualName,
     birthYear,
+    registrationYearId: validStudent.registrationYearId,
     phoneNumber: '0912345678',
     email: '  student@example.test ',
     departmentId,
@@ -476,6 +502,8 @@ test('student and user lists accept only standard gender filters and reject age 
   assert.equal(studentListQuerySchema.safeParse({ sortBy: 'lastName' }).success, true);
   assert.equal(studentListQuerySchema.safeParse({ yearLevel: '2nd Year' }).success, true);
   assert.equal(studentListQuerySchema.safeParse({ yearLevel: 'Graduate' }).success, false);
+  assert.equal(studentListQuerySchema.safeParse({ year: '2019' }).success, true);
+  assert.equal(studentListQuerySchema.safeParse({ year: '19' }).success, false);
   assert.equal(studentListQuerySchema.safeParse({ gender: 'Female' }).success, false);
   assert.equal(studentListQuerySchema.safeParse({ age: 21 }).success, false);
   assert.equal(adminUserListQuerySchema.safeParse({ gender: 'F', sortBy: 'gender' }).success, true);

@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { HttpError } from './errors.js';
 import { YEAR_LEVELS } from '../shared/yearLevels.js';
-import { birthYearRange as getBirthYearRange } from '../shared/ethiopianCalendar.js';
 
 const name = z.string().trim().min(1).max(80);
 const nameValidationError = 'Enter your name using letters only.';
@@ -25,13 +24,9 @@ const spiritualName = z.string({ error: spiritualNameRequiredError }).trim()
   .min(2, 'Spiritual name must be at least 2 characters.')
   .max(100, 'Spiritual name must be 100 characters or fewer.')
   .regex(spiritualNameCharacters, spiritualNameCharactersError);
-const allowedBirthYearRange = getBirthYearRange();
 const birthYearRequiredError = 'Birth Year (E.C.) is required.';
 const birthYear = z.number({ error: birthYearRequiredError }).int('Birth Year (E.C.) must be an integer.')
-  .refine(
-    (value) => value >= allowedBirthYearRange.minimum && value <= allowedBirthYearRange.maximum,
-    `Birth Year (E.C.) must be between ${allowedBirthYearRange.minimum} and ${allowedBirthYearRange.maximum}.`,
-  );
+  .refine((value) => value >= 1000 && value <= 9999, 'Birth Year (E.C.) must be a 4-digit year.');
 const optionalSpiritualName = z.preprocess(
   (value) => typeof value === 'string' && value.trim() === '' ? null : value,
   spiritualName.nullable().optional(),
@@ -131,12 +126,14 @@ const studentCreateFields = {
 
 const studentCreateWithIdsSchema = z.object({
   ...studentCreateFields,
+  registrationYearId: uuid,
   regionId: uuid,
   zoneId: uuid,
   woredaId: uuid,
 }).strict();
 const studentCreateWithLocationNamesSchema = z.object({
   ...studentCreateFields,
+  registrationYearId: uuid,
   regionName: locationName,
   zoneName: locationName,
   woredaName: locationName,
@@ -147,6 +144,7 @@ export const studentCreateSchema = z.union([
 ]);
 export const managedUserCreateSchema = z.object({
   ...studentCreateFields,
+  registrationYearId: uuid.optional(),
   regionName: locationName,
   zoneName: locationName,
   woredaName: locationName,
@@ -174,6 +172,7 @@ export const publicStudentRegistrationSchema = z.object({
   lastName: registrationName,
   spiritualName,
   birthYear,
+  registrationYearId: uuid,
   email: requiredEmail,
   phoneNumber: localMobilePhone,
   departmentId: uuid,
@@ -195,6 +194,7 @@ const studentUpdateFields = {
   phoneNumber: localMobilePhone,
   departmentId: uuid,
   yearLevel,
+  registrationYearId: uuid.optional(),
   gender,
   registrationStatus: z.enum(['Active', 'Registered', 'Pending', 'Not Registered']),
 };
@@ -274,6 +274,21 @@ export const departmentUpdateSchema = z.object({
   isActive: z.boolean().optional(),
 }).strict();
 export const departmentStatusSchema = z.object({ isActive: z.boolean() }).strict();
+export const yearCreateSchema = z.object({
+  year: z.union([
+    z.string().regex(/^\d{4}$/).transform(Number),
+    z.number().int().refine((value) => String(value).length === 4, 'Year E.C. must be a 4-digit year.'),
+  ]),
+  isActive: z.boolean().default(true),
+}).strict();
+export const yearUpdateSchema = z.object({
+  year: z.union([
+    z.string().regex(/^\d{4}$/).transform(Number),
+    z.number().int().refine((value) => String(value).length === 4, 'Year E.C. must be a 4-digit year.'),
+  ]),
+  isActive: z.boolean().optional(),
+}).strict();
+export const yearStatusSchema = z.object({ isActive: z.boolean() }).strict();
 export const zoneCreateSchema = z.object({ name, regionId: uuid }).strict();
 export const woredaCreateSchema = z.object({ name, zoneId: uuid }).strict();
 
@@ -282,6 +297,7 @@ export const studentListQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(200).default(8),
   search: z.string().trim().max(100).default(''),
   departmentId: uuid.optional(),
+  year: z.coerce.number().int().refine((value) => String(value).length === 4, 'Year E.C. must be a 4-digit year.').optional(),
   yearLevel: yearLevel.optional(),
   gender: gender.optional(),
   sortBy: z.enum(['registrationDate', 'firstName', 'middleName', 'lastName', 'spiritualName', 'birthYear', 'email', 'phoneNumber', 'gender', 'department', 'yearLevel', 'region', 'zone', 'woreda', 'status']).default('registrationDate'),

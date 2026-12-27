@@ -147,17 +147,18 @@ export function createContactRouter({
     );
     const item = result.rows[0];
     if (!item) throw new Error('Contact message insert did not return a saved record.');
-    let emailSent = false;
-    try {
-      await sendEmail(input);
-      emailSent = true;
-    } catch (error) {
-      logEmailError(error, item.id);
-    }
     response.status(201).json({
       item,
-      emailSent,
-      message: emailSent ? 'Your message was sent successfully.' : 'Your message was saved, but email delivery could not be completed.',
+      emailSent: false,
+      emailDelivery: 'queued',
+      message: 'Your message was saved. Email delivery is being attempted in the background.',
+    });
+    setImmediate(async () => {
+      try {
+        await sendEmail(input);
+      } catch (error) {
+        logEmailError(error, item.id);
+      }
     });
   });
   return router;

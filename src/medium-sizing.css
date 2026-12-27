@@ -1,0 +1,137 @@
+:root {
+  --medium-control-height: 38px;
+  --medium-control-font-size: 14px;
+  --medium-label-font-size: 13px;
+  --medium-page-title-size: 22px;
+  --medium-button-height: 38px;
+  --medium-button-font-size: 14px;
+  --medium-field-gap: 12px;
+  --medium-modal-width: 640px;
+  --medium-modal-height: 90vh;
+  --medium-table-row-height: 44px;
+}
+
+body .account-form,
+body .form-field,
+body .admin-edit-form,
+body .admin-department-modal-form,
+body .admin-settings-form,
+body .admin-toolbar,
+body .admin-users-toolbar {
+  gap: var(--medium-field-gap);
+}
+
+body .account-form label,
+body .admin-edit-form label,
+body .admin-department-modal-form label,
+body .admin-settings-field,
+body .admin-users-toolbar label,
+body .admin-field-control strong {
+  font-size: var(--medium-label-font-size);
+}
+
+body .account-heading h1,
+body .admin-header-title h1,
+body .topbar-page-title strong,
+body .student-page-intro h1 {
+  font-size: var(--medium-page-title-size);
+}
+
+body .account-form input,
+body .account-form select,
+body .form-field input,
+body .form-field select,
+body .admin-edit-form input,
+body .admin-edit-form select,
+body .admin-department-modal-form input,
+body .admin-department-modal-form select,
+body .admin-settings-field > input,
+body .admin-settings-field > select,
+body .admin-settings-password-wrap > input,
+body .admin-users-toolbar input,
+body .admin-users-toolbar select,
+body .admin-contact-toolbar input,
+body .admin-contact-toolbar select,
+body .admin-field-control input,
+body .admin-field-control select,
+body .admin-search input,
+body .admin-year-level-filter select,
+body .admin-department-search input,
+body .admin-department-toolbar > .admin-department-filter select,
+body .admin-shell .searchable-select-control {
+  height: var(--medium-control-height);
+  min-height: var(--medium-control-height);
+  font-size: var(--medium-control-font-size);
+}
+
+body .admin-shell .searchable-select-control input.searchable-select-input {
+  height: calc(var(--medium-control-height) - 2px);
+  min-height: calc(var(--medium-control-height) - 2px);
+  font-size: var(--medium-control-font-size);
+}
+
+body .account-submit,
+body .primary-button,
+body .secondary-button,
+body .admin-primary,
+body .admin-secondary,
+body .admin-export-button,
+body .admin-department-actions button,
+body .admin-contact-actions button,
+body .admin-contact-reply button,
+body .admin-users-add,
+body .admin-users-pagination button,
+body .admin-table-footer button,
+body .admin-settings-actions button {
+  min-height: var(--medium-button-height);
+  font-size: var(--medium-button-font-size);
+}
+
+body .admin-shell .admin-modal,
+body .admin-settings-dialog {
+  width: min(100%, var(--medium-modal-width));
+  max-height: var(--medium-modal-height);
+}
+
+body .admin-student-table td,
+body .admin-department-table td,
+body .admin-users-table td {
+  height: var(--medium-table-row-height);
+  min-height: var(--medium-table-row-height);
+}
+
+@media (max-width: 650px) {
+  body .account-registration-form,
+  body .account-registration-new-fields,
+  body .admin-edit-form,
+  body .admin-department-modal-form,
+  body .admin-settings-form,
+  body .admin-registration-card form,
+  body .admin-users-toolbar,
+  body .admin-contact-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body .admin-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  body .admin-registration-card form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body .admin-toolbar > *,
+  body .admin-users-toolbar > *,
+  body .admin-contact-toolbar > * {
+    width: 100%;
+  }
+
+  body .account-registration-form > *,
+  body .account-registration-new-fields > *,
+  body .admin-edit-form > *,
+  body .admin-department-modal-form > *,
+  body .admin-settings-form > * {
+    grid-column: 1;
+  }
+}

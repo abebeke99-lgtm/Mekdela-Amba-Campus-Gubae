@@ -4,6 +4,9 @@ import {
   departmentCreateSchema,
   departmentStatusSchema,
   departmentUpdateSchema,
+  yearCreateSchema,
+  yearStatusSchema,
+  yearUpdateSchema,
   locationIdQuerySchema,
   referenceNameSchema,
   validate,
@@ -41,6 +44,26 @@ async function listAdminDepartments(_request, response) {
   response.json({ items: result.rows });
 }
 
+async function listYears(_request, response) {
+  const result = await routeDatabase().query(
+    'SELECT id, year, is_active AS "isActive" FROM years WHERE is_active = TRUE ORDER BY year',
+  );
+  response.json({ items: result.rows });
+}
+
+async function listAdminYears(_request, response) {
+  const result = await routeDatabase().query(
+    `SELECT y.id, y.year, y.is_active AS "isActive",
+            y.created_at AS "createdAt", y.updated_at AS "updatedAt",
+            count(s.id)::int AS "studentCount"
+     FROM years y
+     LEFT JOIN students s ON s.registration_year_id = y.id
+     GROUP BY y.id
+     ORDER BY y.year`,
+  );
+  response.json({ items: result.rows });
+}
+
 async function listRegions(_request, response) {
   const result = await routeDatabase().query('SELECT id, name FROM regions ORDER BY name');
   response.json({ items: result.rows });
@@ -68,6 +91,8 @@ async function listWoredas(request, response) {
 
 router.get('/admin/departments', requireAdmin, listAdminDepartments);
 router.get('/departments', listDepartments);
+router.get('/admin/years', requireAdmin, listAdminYears);
+router.get('/years', listYears);
 router.get('/locations/regions', listRegions);
 router.get('/locations/zones', listZones);
 router.get('/locations/woredas', listWoredas);
@@ -175,6 +200,84 @@ router.delete('/admin/departments/:id', requireAdmin, async (request, response) 
 
     await writeAudit(client, request, 'department.deleted', 'department', id);
     await client.query('DELETE FROM departments WHERE id = $1', [id]);
+  });
+
+  response.status(204).end();
+});
+
+router.post('/admin/years', requireAdmin, async (request, response) => {
+  const { year, isActive } = validate(yearCreateSchema, request.body);
+  const result = await transaction(async (client) => {
+    const insert = await client.query(
+      `INSERT INTO years (year, is_active)
+       VALUES ($1, $2)
+       ON CONFLICT (year) DO NOTHING
+       RETURNING id, year, is_active AS "isActive",
+                 created_at AS "createdAt", updated_at AS "updatedAt"`,
+      [year, isActive],
+    );
+    if (!insert.rowCount) throw new HttpError(409, 'This year already exists.');
+    await writeAudit(client, request, 'year.created', 'year', insert.rows[0].id);
+    return insert.rows[0];
+  });
+  response.status(201).json({ item: result });
+});
+
+router.put('/admin/years/:id', requireAdmin, async (request, response) => {
+  const id = idParam(request);
+  const { year, isActive } = validate(yearUpdateSchema, request.body);
+  const result = await transaction(async (client) => {
+    const existing = await client.query('SELECT id FROM years WHERE id = $1 FOR UPDATE', [id]);
+    if (!existing.rowCount) throw new HttpError(404, 'Year not found.');
+    const duplicate = await client.query('SELECT id FROM years WHERE year = $1 AND id <> $2', [year, id]);
+    if (duplicate.rowCount) throw new HttpError(409, 'This year already exists.');
+    const updated = await client.query(
+      `UPDATE years
+       SET year = $1, is_active = coalesce($2, is_active), updated_at = now()
+       WHERE id = $3
+       RETURNING id, year, is_active AS "isActive",
+                 created_at AS "createdAt", updated_at AS "updatedAt"`,
+      [year, isActive, id],
+    );
+    await writeAudit(client, request, 'year.updated', 'year', id);
+    return updated.rows[0];
+  });
+  response.json({ item: result });
+});
+
+router.patch('/admin/years/:id/status', requireAdmin, async (request, response) => {
+  const id = idParam(request);
+  const { isActive } = validate(yearStatusSchema, request.body);
+  const result = await transaction(async (client) => {
+    const updated = await client.query(
+      `UPDATE years
+       SET is_active = $1, updated_at = now()
+       WHERE id = $2
+       RETURNING id, year, is_active AS "isActive",
+                 created_at AS "createdAt", updated_at AS "updatedAt"`,
+      [isActive, id],
+    );
+    if (!updated.rowCount) throw new HttpError(404, 'Year not found.');
+    await writeAudit(client, request, isActive ? 'year.activated' : 'year.deactivated', 'year', id, { isActive });
+    return updated.rows[0];
+  });
+  response.json({ item: result });
+});
+
+router.delete('/admin/years/:id', requireAdmin, async (request, response) => {
+  const id = idParam(request);
+  await transaction(async (client) => {
+    const year = await client.query('SELECT id, year FROM years WHERE id = $1 FOR UPDATE', [id]);
+    if (!year.rowCount) throw new HttpError(404, 'Year not found.');
+    const references = await client.query(
+      'SELECT count(*)::int AS total FROM students WHERE registration_year_id = $1',
+      [id],
+    );
+    if (references.rows[0].total > 0) {
+      throw new HttpError(409, 'This year has registered students and cannot be deleted. Deactivate it instead.');
+    }
+    await writeAudit(client, request, 'year.deleted', 'year', id);
+    await client.query('DELETE FROM years WHERE id = $1', [id]);
   });
   response.status(204).end();
 });

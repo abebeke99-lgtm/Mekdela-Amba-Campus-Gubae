@@ -7,6 +7,7 @@ import {
   createStudentsPrintableHtml,
   createStudentsSvg,
   createStudentsWordBlob,
+  studentExcelFilename,
 } from '../src/utils/downloads.js';
 
 const students = [
@@ -19,6 +20,7 @@ const students = [
     gender: 'F',
     phoneNumber: '0912345678',
     yearLevel: '1st Year',
+    registrationYear: 2019,
     departmentName: 'Engineering',
     regionName: 'Amhara',
     zoneName: 'North Shoa',
@@ -108,13 +110,14 @@ test('Excel export creates formatted, filterable report and data sheets', () => 
 
   assert.match(workbook, /name="Student Information"/);
   assert.match(workbook, /name="Summary"/);
-  assert.match(studentSheet, /<autoFilter ref="A2:N4"\/>/);
+  assert.match(studentSheet, /<autoFilter ref="A2:O4"\/>/);
   assert.match(studentSheet, /Student Information/);
   assert.match(studentSheet, /First Name/);
   assert.match(studentSheet, /Middle Name/);
   assert.match(studentSheet, /Last Name/);
   assert.match(studentSheet, /aster@example\.test/);
   assert.match(studentSheet, /Year Level/);
+  assert.match(studentSheet, /Year \(E\.C\.\)/);
   assert.match(studentSheet, /0912345678/);
   assertHeadersInOrder(studentSheet);
   assert.doesNotMatch(studentSheet, /Department filter:|Export date:/);
@@ -125,6 +128,11 @@ test('Excel export creates formatted, filterable report and data sheets', () => 
   assert.match(styles, /<fills count="4">/);
   assert.match(styles, /<borders count="2">/);
   assert.doesNotMatch(studentSheet, /must-not-export/);
+});
+
+test('Excel filename uses the selected year and all-years fallback', () => {
+  assert.equal(studentExcelFilename({ year: '2019' }), 'students-2019.xlsx');
+  assert.equal(studentExcelFilename({}), 'students-all-years.xlsx');
 });
 
 test('CSV and printable report include complete student details but exclude credentials', () => {

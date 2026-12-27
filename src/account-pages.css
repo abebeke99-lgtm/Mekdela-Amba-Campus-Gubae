@@ -25,6 +25,18 @@
     url('./assets/registration-background.png') center / cover no-repeat;
 }
 
+.account-page-registration h1,
+.account-page-registration label,
+.account-page-registration button,
+.account-page-registration a {
+  font-weight: 700;
+}
+
+.account-page-registration input,
+.account-page-registration select {
+  font-weight: 500;
+}
+
 .account-login-layout {
   display: grid;
   width: min(100%, 1032px);

@@ -24,6 +24,11 @@ import {
 } from '../validation.js';
 import {
   requireActiveDepartment,
+  requireActiveYear,
+  requireActiveReferences,
+  normalizeStudentIdentity,
+  findExistingStudent,
+  studentDuplicateError,
   findStudent,
   idParam,
   routeDatabase,
@@ -554,8 +559,16 @@ router.post('/admin/users', requireAdmin, async (request, response) => {
   if (input.role === 'admin' && !await isInitialAdmin(routeDatabase(), request.auth.userId)) {
     throw new HttpError(403, 'Only the initial administrator can create administrator accounts.');
   }
-  const createUser = async (identity = null) => {
-    const passwordHash = await bcrypt.hash(input.password, 12);
+  const studentIdentity = input.role === 'student' ? normalizeStudentIdentity(input) : null;
+  const [existingStudent, passwordHash] = studentIdentity
+    ? await Promise.all([
+      findExistingStudent(routeDatabase(), studentIdentity),
+      bcrypt.hash(input.password, 12),
+    ])
+    : [null, null];
+  if (existingStudent) throw studentDuplicateError(existingStudent);
+  const createUser = async (identity = null, preparedPasswordHash = null) => {
+    const passwordHash = preparedPasswordHash || await bcrypt.hash(input.password, 12);
     const id = randomUUID();
     const username = input.role === 'student'
       ? generatedStudentUsername(input.firstName, id)
@@ -564,7 +577,12 @@ router.post('/admin/users', requireAdmin, async (request, response) => {
       if (input.role === 'admin' && !await isInitialAdmin(client, request.auth.userId)) {
         throw new HttpError(403, 'Only the initial administrator can create administrator accounts.');
       }
-      await requireActiveDepartment(client, input.departmentId);
+      let references = null;
+      if (input.role === 'student') {
+        references = await requireActiveReferences(client, input.departmentId, input.registrationYearId);
+      } else {
+        await requireActiveDepartment(client, input.departmentId);
+      }
       const locations = await resolveLocationNames(client, input);
       let created;
       if (input.role === 'admin') {
@@ -574,7 +592,7 @@ router.post('/admin/users', requireAdmin, async (request, response) => {
               spiritual_name, birth_year, email, phone_number, gender, year_level, department_id,
               region_id, zone_id, woreda_id)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-           RETURNING id`,
+           RETURNING id, created_at, updated_at`,
           [
             id, username, passwordHash, input.firstName, input.middleName,
             input.lastName, input.spiritualName, input.birthYear, input.email ?? null, normalizePhone(input.phoneNumber),
@@ -587,18 +605,46 @@ router.post('/admin/users', requireAdmin, async (request, response) => {
         const result = await client.query(
           `INSERT INTO students
              (id, username, password_hash, first_name, middle_name, last_name,
-              spiritual_name, birth_year, email, phone_number, gender, year_level, department_id,
-              region_id, zone_id, woreda_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-           RETURNING id`,
+              spiritual_name, birth_year, email, phone_number, gender, year_level, registration_year_id,
+              department_id, region_id, zone_id, woreda_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+           RETURNING id, created_at, updated_at`,
           [
             id, username, passwordHash, input.firstName, input.middleName,
             input.lastName, input.spiritualName, input.birthYear, identity.email, identity.phoneNumber, input.gender,
-            input.yearLevel, input.departmentId, locations.regionId,
+            input.yearLevel, input.registrationYearId, input.departmentId, locations.regionId,
             locations.zoneId, locations.woredaId,
           ],
         );
-        created = await findStudent(client, result.rows[0].id);
+        const row = result.rows[0];
+        created = studentRecord({
+          id: row.id,
+          student_id: row.id,
+          username,
+          first_name: input.firstName,
+          middle_name: input.middleName,
+          last_name: input.lastName,
+          spiritual_name: input.spiritualName,
+          birth_year: input.birthYear,
+          phone_number: identity.phoneNumber,
+          email: identity.email,
+          is_active: true,
+          gender: input.gender,
+          year_level: input.yearLevel,
+          registration_year_id: input.registrationYearId,
+          registration_year: references.year,
+          department_id: input.departmentId,
+          department_name: references.department_name,
+          region_id: locations.regionId,
+          region_name: input.regionName,
+          zone_id: locations.zoneId,
+          zone_name: input.zoneName,
+          woreda_id: locations.woredaId,
+          woreda_name: input.woredaName,
+          registration_status: 'Pending',
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+        });
       }
       await writeAudit(client, request, 'user.created', input.role, id, {
         departmentId: input.departmentId,
@@ -607,7 +653,11 @@ router.post('/admin/users', requireAdmin, async (request, response) => {
     });
   };
   const user = input.role === 'student'
-    ? await createStudentWithDuplicateCheck(routeDatabase(), input, createUser)
+    ? await createStudentWithDuplicateCheck(routeDatabase(), input, createUser, {
+      identity: studentIdentity,
+      existing: existingStudent,
+      passwordHash,
+    })
     : await createUser();
   response.status(201).json({ user: { ...user, role: input.role } });
 });
@@ -747,6 +797,10 @@ router.get('/admin/students', requireAdmin, async (request, response) => {
     values.push(query.yearLevel);
     conditions.push(`s.year_level = $${values.length}`);
   }
+  if (query.year) {
+    values.push(query.year);
+    conditions.push(`y.year = $${values.length}`);
+  }
   if (query.gender) {
     values.push(query.gender);
     conditions.push(`s.gender = $${values.length}`);
@@ -766,7 +820,10 @@ router.get('/admin/students', requireAdmin, async (request, response) => {
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const count = await database.query(
-    `SELECT count(*)::int AS total FROM students s ${where}`,
+    `SELECT count(*)::int AS total
+     FROM students s
+     LEFT JOIN years y ON y.id = s.registration_year_id
+     ${where}`,
     values,
   );
   const offset = (query.page - 1) * query.pageSize;
@@ -776,6 +833,7 @@ router.get('/admin/students', requireAdmin, async (request, response) => {
             ${middleNameColumn} AS middle_name, s.last_name,
             s.spiritual_name, s.birth_year,
             s.phone_number, ${emailColumn} AS email, s.gender, s.year_level,
+            s.registration_year_id, y.year AS registration_year,
             s.department_id, d.name AS department_name,
             s.region_id, r.name AS region_name,
             s.zone_id, z.name AS zone_name,
@@ -783,6 +841,7 @@ router.get('/admin/students', requireAdmin, async (request, response) => {
             s.registration_status, s.created_at, s.updated_at
      FROM students s
      LEFT JOIN departments d ON d.id = s.department_id
+     LEFT JOIN years y ON y.id = s.registration_year_id
      JOIN regions r ON r.id = s.region_id
      JOIN zones z ON z.id = s.zone_id
      JOIN woredas w ON w.id = s.woreda_id
@@ -809,14 +868,15 @@ router.post('/admin/students', requireAdmin, async (request, response) => {
     const username = generatedStudentUsername(input.firstName, studentId);
     return transaction(async (client) => {
       await requireActiveDepartment(client, input.departmentId);
+      await requireActiveYear(client, input.registrationYearId);
       const locations = 'regionName' in input
         ? await resolveLocationNames(client, input)
         : { regionId: input.regionId, zoneId: input.zoneId, woredaId: input.woredaId };
       const result = await client.query(
         `INSERT INTO students
            (id, username, first_name, middle_name, last_name, email, phone_number,
-            gender, year_level, department_id, region_id, zone_id, woreda_id, password_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+            gender, year_level, registration_year_id, department_id, region_id, zone_id, woreda_id, password_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          RETURNING id`,
         [
           studentId,
@@ -828,6 +888,7 @@ router.post('/admin/students', requireAdmin, async (request, response) => {
           identity.phoneNumber,
           input.gender,
           input.yearLevel,
+          input.registrationYearId,
           input.departmentId,
           locations.regionId,
           locations.zoneId,
@@ -853,7 +914,7 @@ router.put('/admin/students/:id', requireAdmin, async (request, response) => {
   const input = validate(studentUpdateSchema, request.body);
   const updated = await transaction(async (client) => {
     const existing = await client.query(
-      'SELECT department_id FROM students WHERE id = $1 FOR UPDATE',
+      'SELECT department_id, registration_year_id FROM students WHERE id = $1 FOR UPDATE',
       [id],
     );
     if (!existing.rowCount) throw new HttpError(404, 'Student record not found.');
@@ -866,6 +927,10 @@ router.put('/admin/students/:id', requireAdmin, async (request, response) => {
     const departmentChanged = String(currentStudent.department_id || '').toLowerCase()
       !== input.departmentId.toLowerCase();
     if (departmentChanged) await requireActiveDepartment(client, input.departmentId);
+    if (input.registrationYearId
+      && input.registrationYearId !== currentStudent.registration_year_id) {
+      await requireActiveYear(client, input.registrationYearId);
+    }
     const locations = 'regionName' in input
       ? await resolveLocationNames(client, input)
       : { regionId: input.regionId, zoneId: input.zoneId, woredaId: input.woredaId };
@@ -880,13 +945,14 @@ router.put('/admin/students/:id', requireAdmin, async (request, response) => {
            phone_number = $11,
            gender = $12,
            year_level = $13,
-           department_id = $14,
-           region_id = $15,
-           zone_id = $16,
-           woreda_id = $17,
-           registration_status = $18,
+           registration_year_id = CASE WHEN $14::boolean THEN $15::uuid ELSE registration_year_id END,
+           department_id = $16,
+           region_id = $17,
+           zone_id = $18,
+           woreda_id = $19,
+           registration_status = $20,
            updated_at = now()
-       WHERE id = $19 RETURNING id`,
+       WHERE id = $21 RETURNING id`,
       [
         input.firstName,
         input.middleName !== undefined,
@@ -901,6 +967,8 @@ router.put('/admin/students/:id', requireAdmin, async (request, response) => {
         normalizePhone(input.phoneNumber),
         input.gender,
         input.yearLevel,
+        input.registrationYearId !== undefined,
+        input.registrationYearId ?? null,
         input.departmentId,
         locations.regionId,
         locations.zoneId,

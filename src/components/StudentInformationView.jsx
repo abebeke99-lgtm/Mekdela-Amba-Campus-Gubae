@@ -83,6 +83,7 @@ export default function StudentInformationView({
 
       <InformationSection title="Academic Information">
         <InformationField label="Department" field="departmentId" value={fieldValue(student, 'department')} onAddMissing={onAddMissing} />
+        <InformationField label="Year (E.C.)" value={student.registrationYear ?? '—'} />
         <InformationField label="Year Level" value={student.yearLevel ? t(student.yearLevel) : null} />
       </InformationSection>
 

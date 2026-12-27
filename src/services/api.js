@@ -194,6 +194,11 @@ export const api = {
     return getCollection(payload, 'items');
   },
 
+  async publicYears(signal) {
+    const payload = await request('/api/years', { signal });
+    return getCollection(payload, 'items');
+  },
+
   async submitContactMessage(values) {
     return request('/api/contact/messages', {
       method: 'POST',
@@ -288,6 +293,38 @@ export const api = {
 
   async deleteDepartment(id) {
     return request(`/api/admin/departments/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  async years(signal) {
+    const payload = await request('/api/admin/years', { signal });
+    return getCollection(payload, 'items');
+  },
+
+  async createYear(year, isActive = true) {
+    return request('/api/admin/years', {
+      method: 'POST',
+      body: JSON.stringify({ year, isActive }),
+    });
+  },
+
+  async updateYear(id, year, isActive) {
+    const values = { year };
+    if (typeof isActive === 'boolean') values.isActive = isActive;
+    return request(`/api/admin/years/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(values),
+    });
+  },
+
+  async setYearStatus(id, isActive) {
+    return request(`/api/admin/years/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive }),
+    });
+  },
+
+  async deleteYear(id) {
+    return request(`/api/admin/years/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   async dashboardStatistics(signal) {
@@ -462,7 +499,7 @@ export const api = {
     return getCollection(payload, 'items');
   },
 
-  async students({ departmentId = '', yearLevel = '', gender = '', search = '', page = 1, pageSize = 8, sortBy = 'registrationDate', sortOrder = 'desc', signal } = {}) {
+  async students({ departmentId = '', year = '', yearLevel = '', gender = '', search = '', page = 1, pageSize = 8, sortBy = 'registrationDate', sortOrder = 'desc', signal } = {}) {
     const query = new URLSearchParams({
       page: String(page),
       pageSize: String(pageSize),
@@ -470,6 +507,7 @@ export const api = {
       sortOrder,
     });
     if (departmentId) query.set('departmentId', departmentId);
+    if (year) query.set('year', year);
     if (yearLevel) query.set('yearLevel', yearLevel);
     if (gender) query.set('gender', gender);
     if (search.trim()) query.set('search', search.trim());
@@ -483,7 +521,7 @@ export const api = {
     };
   },
 
-  async allStudents({ departmentId = '', yearLevel = '', gender = '', search = '', sortBy = 'registrationDate', sortOrder = 'desc' } = {}) {
+  async allStudents({ departmentId = '', year = '', yearLevel = '', gender = '', search = '', sortBy = 'registrationDate', sortOrder = 'desc' } = {}) {
     const pageSize = 200;
     let page = 1;
     let total = Infinity;
@@ -491,7 +529,7 @@ export const api = {
     const seenIds = new Set();
 
     while (students.length < total && page <= Math.ceil(total)) {
-      const result = await api.students({ departmentId, yearLevel, gender, search, sortBy, sortOrder, page, pageSize });
+      const result = await api.students({ departmentId, year, yearLevel, gender, search, sortBy, sortOrder, page, pageSize });
       if (result.items.length === 0) break;
       const newItems = result.items.filter((student) => {
         if (student.id == null || seenIds.has(String(student.id))) return false;

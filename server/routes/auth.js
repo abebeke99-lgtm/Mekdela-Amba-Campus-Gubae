@@ -22,10 +22,14 @@ import {
   routeDatabase,
   studentIdentity,
   generatedStudentUsername,
+  normalizeStudentIdentity,
+  findExistingStudent,
+  studentDuplicateError,
+  requireActiveReferences,
   findStudent,
   createStudentWithDuplicateCheck,
-  requireActiveDepartment,
   resolveLocationNames,
+  studentRecord,
   transaction,
   writeAudit,
 } from '../services/apiHelpers.js';
@@ -142,21 +146,27 @@ router.post('/auth/logout', async (request, response) => {
 
 router.post('/auth/register', registrationLimiter, async (request, response) => {
   const input = validate(publicStudentRegistrationSchema, request.body);
-  const systemStatus = await readSystemStatus(routeDatabase());
+  const database = routeDatabase();
+  const identity = normalizeStudentIdentity(input);
+  const [systemStatus, existingStudent, passwordHash] = await Promise.all([
+    readSystemStatus(database),
+    findExistingStudent(database, identity),
+    bcrypt.hash(input.password, 12),
+  ]);
   if (!systemStatus.isOpen) throw systemClosedError(systemStatus);
-  const student = await createStudentWithDuplicateCheck(routeDatabase(), input, async (identity) => {
-    const passwordHash = await bcrypt.hash(input.password, 12);
+  if (existingStudent) throw studentDuplicateError(existingStudent);
+  const student = await createStudentWithDuplicateCheck(database, input, async (_identity, preparedPasswordHash) => {
     const studentId = randomUUID();
     const username = generatedStudentUsername(input.firstName, studentId);
     return transaction(async (client) => {
-      await requireActiveDepartment(client, input.departmentId);
+      const references = await requireActiveReferences(client, input.departmentId, input.registrationYearId);
       const { regionId, zoneId, woredaId } = await resolveLocationNames(client, input);
       const result = await client.query(
         `INSERT INTO students
            (id, username, first_name, middle_name, last_name, spiritual_name, birth_year, email, phone_number,
-            gender, year_level, department_id, region_id, zone_id, woreda_id, password_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-         RETURNING id`,
+            gender, year_level, registration_year_id, department_id, region_id, zone_id, woreda_id, password_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         RETURNING id, created_at, updated_at`,
         [
           studentId,
           username,
@@ -169,14 +179,43 @@ router.post('/auth/register', registrationLimiter, async (request, response) => 
           identity.phoneNumber,
           input.gender,
           input.yearLevel,
+          input.registrationYearId,
           input.departmentId,
           regionId,
           zoneId,
           woredaId,
-          passwordHash,
+          preparedPasswordHash,
         ],
       );
-      const created = await findStudent(client, result.rows[0].id);
+      const row = result.rows[0];
+      const created = studentRecord({
+        id: row.id,
+        student_id: row.id,
+        username,
+        first_name: input.firstName,
+        middle_name: input.middleName,
+        last_name: input.lastName,
+        spiritual_name: input.spiritualName,
+        birth_year: input.birthYear,
+        phone_number: identity.phoneNumber,
+        email: identity.email,
+        is_active: true,
+        gender: input.gender,
+        year_level: input.yearLevel,
+        registration_year_id: input.registrationYearId,
+        registration_year: references.year,
+        department_id: input.departmentId,
+        department_name: references.department_name,
+        region_id: regionId,
+        region_name: input.regionName,
+        zone_id: zoneId,
+        zone_name: input.zoneName,
+        woreda_id: woredaId,
+        woreda_name: input.woredaName,
+        registration_status: 'Pending',
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+      });
       await writeAudit(client, request, 'student.registered', 'student', created.id, {
         departmentId: input.departmentId,
         regionId,
@@ -185,7 +224,7 @@ router.post('/auth/register', registrationLimiter, async (request, response) => 
       });
       return created;
     });
-  });
+  }, { identity, existing: existingStudent, passwordHash });
   response.status(201).json({ student });
 });
 

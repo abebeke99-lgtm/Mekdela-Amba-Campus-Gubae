@@ -47,6 +47,7 @@ test('valid contact submissions are saved and emailed with the sender as Reply-T
     .post('/api/contact/messages')
     .send(validMessage)
     .expect(201);
+  await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(database.calls.length, 1);
   assert.match(database.calls[0].sql, /INSERT INTO contact_messages/);
@@ -64,8 +65,9 @@ test('valid contact submissions are saved and emailed with the sender as Reply-T
     website: '',
   }]);
   assert.equal(response.body.item.id, 'contact-1');
-  assert.equal(response.body.emailSent, true);
-  assert.equal(response.body.message, 'Your message was sent successfully.');
+  assert.equal(response.body.emailSent, false);
+  assert.equal(response.body.emailDelivery, 'queued');
+  assert.equal(response.body.message, 'Your message was saved. Email delivery is being attempted in the background.');
 });
 
 test('invalid email returns a field error without saving or emailing', async () => {
@@ -157,11 +159,12 @@ test('SMTP failure leaves the saved message intact and reports the delivery fail
     .post('/api/contact/messages')
     .send(validMessage)
     .expect(201);
+  await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(database.calls.length, 1);
   assert.equal(response.body.item.id, 'contact-1');
   assert.equal(response.body.emailSent, false);
-  assert.equal(response.body.message, 'Your message was saved, but email delivery could not be completed.');
+  assert.equal(response.body.message, 'Your message was saved. Email delivery is being attempted in the background.');
   assert.equal(loggedErrors[0][0].message, 'SMTP connection refused');
   assert.equal(loggedErrors[0][1], 'contact-1');
 });
