@@ -25,13 +25,13 @@
 
 .site-footer-mark {
   display: grid;
-  width: 43px;
-  height: 43px;
+  width: 72px;
+  height: 72px;
   flex: 0 0 auto;
   place-items: center;
-  border-radius: 12px;
-  color: #fff;
-  background: var(--primary, #3260A6);
+  border-radius: 0;
+  color: inherit;
+  background: transparent;
 }
 
 .site-footer-brand-copy {

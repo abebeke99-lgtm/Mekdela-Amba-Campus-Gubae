@@ -1,13 +1,15 @@
-import { GraduationCap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
 import { api } from '../services/api.js';
 import SocialMediaLinks from './SocialMediaLinks.jsx';
 import FooterCredit from './FooterCredit.jsx';
+import { useBranding } from '../BrandingContext.jsx';
+import LogoImage from './LogoImage.jsx';
 import './footer.css';
 
 export default function Footer({ signedIn = false }) {
   const { t } = useTranslation();
+  const { logoSrc } = useBranding();
   const [socialLinks, setSocialLinks] = useState({});
   useEffect(() => {
     const controller = new AbortController();
@@ -22,7 +24,7 @@ export default function Footer({ signedIn = false }) {
       <div className="site-footer-main">
         <div className="site-footer-brand">
           <a className="site-footer-logo" href="/" aria-label="Mekdela Amba Campus Gubae">
-            <span className="site-footer-mark"><GraduationCap size={25} /></span>
+            <span className="site-footer-mark"><LogoImage src={logoSrc} /></span>
             <span className="site-footer-brand-copy">
               <strong>Mekdela Amba Campus Gubae</strong>
               <small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small>

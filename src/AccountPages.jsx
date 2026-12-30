@@ -8,6 +8,8 @@ import PasswordField from './components/PasswordField.jsx';
 import FooterCredit from './components/FooterCredit.jsx';
 import loginCrest from './assets/login-crest.webp';
 import { api } from './services/api.js';
+import { useBranding } from './BrandingContext.jsx';
+import LogoImage from './components/LogoImage.jsx';
 import { passwordLengthError } from './utils/passwordValidation.js';
 import { GENDER_OPTIONS } from './utils/studentFields.js';
 import { YEAR_LEVELS } from '../shared/yearLevels.js';
@@ -158,7 +160,7 @@ export function LoginPage() {
             <a className="account-back-link" href="/"><ArrowLeft size={16} /> {t('Back to Home')}</a>
           </section>
           <div className="account-login-crest">
-            <img src={loginCrest} alt="Gold Ethiopian Orthodox cross crest." />
+            <img src={loginCrest} alt="Gold Ethiopian Orthodox cross crest" />
           </div>
         </div>
       </main>
@@ -195,6 +197,7 @@ function ReferenceError({ message, onRetry }) {
 
 export function RegistrationPage() {
   const { t } = useTranslation();
+  const { logoSrc } = useBranding();
   const [departments, setDepartments] = useState([]);
   const [departmentError, setDepartmentError] = useState('');
   const [departmentId, setDepartmentId] = useState('');
@@ -338,6 +341,9 @@ export function RegistrationPage() {
       <main className="account-registration-layout">
         <aside className="account-registration-sidebar" aria-labelledby="registration-sidebar-title">
           <div className="account-registration-sidebar-content">
+            <div className="account-registration-logo">
+              <LogoImage src={logoSrc} alt="Mekdela Amba Campus Gubae circular logo" />
+            </div>
             <span className="account-registration-accent" aria-hidden="true" />
             <h1 id="registration-sidebar-title">{t('Student Registration')}</h1>
             <p>{t('Create your student account.')}</p>

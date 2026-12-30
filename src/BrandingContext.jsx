@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { api } from './services/api.js';
 
 const BrandingContext = createContext(null);
-const DEFAULT_LOGO = '/favicon.svg';
+const DEFAULT_LOGO = '/logo.png';
 
 export function BrandingProvider({ children }) {
   const [logoUrl, setLogoUrl] = useState(null);

@@ -20,6 +20,7 @@ import FooterCredit from './components/FooterCredit.jsx';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import { passwordLengthError } from './utils/passwordValidation.js';
 import { useBranding } from './BrandingContext.jsx';
+import LogoImage from './components/LogoImage.jsx';
 
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: LayoutDashboard },
@@ -421,7 +422,7 @@ function App() {
     return (
       <main className="login-screen">
         <section className="login-card">
-          <div className="login-brand"><img src={logoSrc} alt="Mekdela Amba Campus Gubae | መቅደላ አምባ ግቢ ጉባኤ logo" /><span><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>Student Registration System</small></span></div>
+          <div className="login-brand"><LogoImage src={logoSrc} /><span><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>Student Registration System</small></span></div>
           <h1>{t('Access denied')}</h1>
           <p className="login-description" role="alert">{t(session.error)}</p>
           <button className="secondary-button" onClick={handleLogout} disabled={loggingOut}>{loggingOut ? t('Signing out…') : t('Sign out')}</button>
@@ -461,7 +462,7 @@ function App() {
       {sidebarOpen && <button className="navigation-backdrop" aria-label={t('Close navigation')} onClick={() => setSidebarOpen(false)} />}
       <aside className="sidebar" id="student-navigation">
         <a className="brand" href="#dashboard" onClick={(event) => { event.preventDefault(); setActivePage('Dashboard'); setSidebarOpen(false); }}>
-          <span className="brand-mark"><img src={logoSrc} alt="" /></span>
+          <span className="brand-mark"><LogoImage src={logoSrc} /></span>
           <span className="brand-copy"><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>{t('Student Management System')}</small></span>
         </a>
         <p className="sidebar-caption">{t('STUDENT PORTAL')}</p>

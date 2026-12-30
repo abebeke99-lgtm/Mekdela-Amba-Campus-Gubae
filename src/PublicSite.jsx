@@ -24,6 +24,7 @@ import { api } from './services/api.js';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import PreferenceControls from './components/PreferenceControls.jsx';
 import SocialMediaLinks from './components/SocialMediaLinks.jsx';
+import LogoImage from './components/LogoImage.jsx';
 import Footer from './components/Footer.jsx';
 import { useBranding } from './BrandingContext.jsx';
 import './public-site.css';
@@ -214,7 +215,7 @@ function Header({ page }) {
       </div>
       <div className="public-header-inner">
         <a className="public-brand" href="/" aria-label="Mekdela Amba Campus Gubae homepage">
-          <span className="public-brand-mark"><img src={logoSrc} alt="" /></span>
+          <span className="public-brand-mark"><LogoImage src={logoSrc} /></span>
           <span className="public-brand-copy"><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>{t('Student Registration System')}</small></span>
         </a>
         <button

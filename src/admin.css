@@ -19,8 +19,15 @@
 .admin-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 6; display: flex; width: 260px; flex-direction: column; padding: 26px 18px 20px; color: #fff; background: var(--navy); }
 .admin-navigation-backdrop { display: none; }
 .admin-sidebar-brand { display: flex; align-items: center; gap: 13px; padding: 0 4px 26px; border-bottom: 1px solid rgb(255 255 255 / 15%); }
-.admin-logo-mark { display: grid; width: 44px; height: 44px; flex: 0 0 auto; place-items: center; overflow: hidden; border-radius: 12px; color: #fff; background: rgb(255 255 255 / 12%); }
+.admin-logo-mark { display: grid; width: 72px; height: 72px; flex: 0 0 auto; place-items: center; overflow: visible; border-radius: 0; color: inherit; background: transparent; }
 .admin-logo-mark img { width: 100%; height: 100%; object-fit: contain; }
+@media (max-width: 991px) {
+  .admin-logo-mark,
+  .admin-logo-mark .logo-image-button {
+    width: 56px;
+    height: 56px;
+  }
+}
 .admin-brand-copy { display: grid; gap: 5px; min-width: 0; }
 .admin-sidebar-brand strong { color: #fff; font: 700 14px/1.25 'Manrope', sans-serif; }
 .admin-sidebar-brand small { color: #d5e4f5; font-size: 9px; font-weight: 600; letter-spacing: .04em; }

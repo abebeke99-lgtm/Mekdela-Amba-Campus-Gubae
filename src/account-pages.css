@@ -109,7 +109,19 @@
   display: block;
   width: min(100%, 320px);
   max-height: min(70vh, 620px);
+  height: auto;
   object-fit: contain;
+}
+
+.account-registration-logo {
+  width: 160px;
+  height: 160px;
+  margin-bottom: 28px;
+}
+
+.account-registration-logo .logo-image-button {
+  width: 160px;
+  height: 160px;
 }
 
 .account-login-card input[type="password"]::-ms-reveal,

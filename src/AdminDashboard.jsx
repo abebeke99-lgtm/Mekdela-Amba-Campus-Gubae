@@ -43,6 +43,7 @@ import { GENDER_OPTIONS, genderLabel } from './utils/studentFields.js';
 import { YEAR_LEVELS } from '../shared/yearLevels.js';
 import './admin.css';
 import { useBranding } from './BrandingContext.jsx';
+import LogoImage from './components/LogoImage.jsx';
 import { AdminLogoPage, AdminProfilePage } from './AdminAccountSettings.jsx';
 
 const PAGE_SIZE = 50;
@@ -659,7 +660,7 @@ export default function AdminDashboard() {
     <div className={`admin-shell ${sidebarOpen ? 'navigation-open' : ''}`}>
       {sidebarOpen && <button className="admin-navigation-backdrop" aria-label={t('Close navigation')} onClick={() => setSidebarOpen(false)} />}
       <aside className="admin-sidebar" id="admin-navigation">
-        <div className="admin-sidebar-brand"><span className="admin-logo-mark"><img src={logoSrc} alt="" /></span><span className="admin-brand-copy"><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>{t('Student Management System')}</small></span></div>
+        <div className="admin-sidebar-brand"><span className="admin-logo-mark"><LogoImage src={logoSrc} /></span><span className="admin-brand-copy"><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>{t('Student Management System')}</small></span></div>
         <nav className="admin-nav" aria-label={t('Admin navigation')}>
           {NAV_ITEMS.map(({ label, icon: Icon }) => <button key={label} className={`admin-nav-item ${activePage === label ? 'active' : ''} ${label === 'Logout' ? 'logout' : ''}`} aria-current={activePage === label ? 'page' : undefined} disabled={label === 'Logout' && loggingOut} onClick={() => label === 'Logout' ? logout() : (setActivePage(label), setNotice(null), setSidebarOpen(false))}><Icon size={19} /><span>{label === 'Logout' && loggingOut ? t('Logging out…') : t(label)}</span>{activePage === label && <i />}</button>)}
         </nav>

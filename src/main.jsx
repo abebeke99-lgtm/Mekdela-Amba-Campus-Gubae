@@ -1,11 +1,11 @@
 import React, { lazy, Suspense, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { GraduationCap } from 'lucide-react';
 import App from './App.jsx';
 import RouteErrorBoundary from './components/RouteErrorBoundary.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import { TranslationProvider, useTranslation } from './i18n/TranslationProvider.jsx';
-import { BrandingProvider } from './BrandingContext.jsx';
+import { BrandingProvider, useBranding } from './BrandingContext.jsx';
+import LogoImage from './components/LogoImage.jsx';
 import { SystemStatusBanner, SystemStatusProvider } from './system/SystemStatusProvider.jsx';
 import { retryImport } from './utils/retryImport.js';
 import './styles.css';
@@ -68,9 +68,10 @@ createRoot(document.getElementById('root')).render(
 
 function NotFound() {
   const { t } = useTranslation();
+  const { logoSrc } = useBranding();
   return (
     <main className="not-found-screen">
-      <GraduationCap size={38} />
+      <LogoImage src={logoSrc} className="not-found-logo" />
       <h1>{t('Page not found')}</h1>
       <p>{t('This page is not part of the Mekdela Amba Campus Gubae registration system.')}</p>
       <a href="/">{t('Return to homepage')}</a>
@@ -88,5 +89,6 @@ function RedirectRoute({ to }) {
 
 function LoadingScreen() {
   const { t } = useTranslation();
-  return <main className="loading-screen"><span className="loader" />{t('Loading university website')}</main>;
+  const { logoSrc } = useBranding();
+  return <main className="loading-screen"><LogoImage src={logoSrc} className="loading-logo" /><span>{t('Loading university website')}</span></main>;
 }
