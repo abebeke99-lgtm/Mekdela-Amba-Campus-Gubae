@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
 .account-layout {
   display: flex;
   min-height: 100vh;
@@ -11,30 +13,68 @@
   display: grid;
   place-items: center;
   background: #f5f8fc;
-  color: #243247;
+  color: #334155;
 }
 
 .account-page-login {
   padding: 40px 24px;
 }
 
+.account-registration-layout {
+  display: grid;
+  min-height: 100vh;
+  grid-template-columns: minmax(280px, 0.72fr) minmax(0, 1.8fr);
+  font-family: Inter, 'Segoe UI', sans-serif;
+}
+
+.account-registration-sidebar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  min-height: 100vh;
+  height: 100vh;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(32px, 6vw, 82px);
+  color: #fff;
+  background: var(--primary, #3260A6);
+}
+
+.account-registration-sidebar-content {
+  max-width: 360px;
+  margin: auto 0;
+}
+.account-registration-accent {
+  display: block;
+  width: 44px;
+  height: 4px;
+  margin-bottom: 26px;
+  border-radius: 999px;
+  background: #fbbf24;
+}
+
+.account-registration-sidebar h1 {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(32px, 4vw, 46px);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+
+.account-registration-sidebar p {
+  margin: 18px 0 0;
+  color: #dbeafe;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
 .account-page-registration {
-  padding: 8px 20px;
-  background:
-    linear-gradient(rgb(245 248 252 / 64%), rgb(245 248 252 / 72%)),
-    url('./assets/registration-background.png') center / cover no-repeat;
-}
-
-.account-page-registration h1,
-.account-page-registration label,
-.account-page-registration button,
-.account-page-registration a {
-  font-weight: 700;
-}
-
-.account-page-registration input,
-.account-page-registration select {
-  font-weight: 500;
+  display: grid;
+  min-width: 0;
+  place-items: center;
+  padding: clamp(24px, 4vw, 64px);
+  background: #f1f5f9;
 }
 
 .account-login-layout {
@@ -78,26 +118,38 @@
 }
 
 .account-card-registration {
-  display: grid;
-  width: min(100%, 760px);
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 16px;
-  justify-self: center;
-  padding: 24px;
+  width: min(100%, 980px);
+  padding: clamp(24px, 4vw, 48px);
+  border-color: #e2e8f0;
+  border-radius: 20px;
+  box-shadow: 0 16px 46px rgb(15 23 42 / 9%);
 }
 
 .account-heading { margin: 0 0 22px; }
-
-.account-heading-registration {
-  grid-column: 1 / -1;
-  margin: 0 0 12px;
-}
-
 .account-heading h1 {
   margin: 0;
-  color: #17365d;
+  color: var(--primary, #3260A6);
   font-size: clamp(26px, 5vw, 32px);
   line-height: 1.2;
+}
+
+.account-heading-registration {
+  margin: 0 0 26px;
+}
+
+.account-heading-registration h2 {
+  margin: 0;
+  color: var(--primary, #3260A6);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.account-heading-registration p {
+  margin: 7px 0 0;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 .account-form {
@@ -108,7 +160,7 @@
 .account-form label {
   display: grid;
   gap: 7px;
-  color: #243247;
+  color: #334155;
   font-size: 13px;
   font-weight: 600;
 }
@@ -122,7 +174,7 @@
   border-radius: 9px;
   outline: none;
   background: #fff;
-  color: #243247;
+  color: #334155;
   font: inherit;
   font-size: 14px;
 }
@@ -149,7 +201,7 @@
   gap: 9px;
   border: 0;
   border-radius: 9px;
-  background: #17365d;
+  background: var(--primary, #3260A6);
   color: #fff;
   font: inherit;
   font-size: 14px;
@@ -159,7 +211,7 @@
 }
 
 .account-submit:hover:not(:disabled) {
-  background: #395898;
+  background: var(--primary-hover, #284E87);
 }
 
 .account-submit:disabled {
@@ -249,34 +301,32 @@
   flex: 0 0 auto;
   border: 0;
   background: transparent;
-  color: #17365d;
+  color: var(--primary, #3260A6);
   font: inherit;
   font-weight: 700;
   text-decoration: underline;
   cursor: pointer;
 }
 
-.account-registration-form {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 16px;
-  row-gap: 12px;
-  grid-column: 1 / -1;
-}
-
-.account-registration-new-fields {
-  grid-column: 1 / -1;
-  display: grid;
+.account-form.account-registration-form {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
-}
-
-.account-registration-new-fields label {
-  display: grid;
-  gap: 4px;
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
 }
 
 .account-registration-form > label {
-  gap: 4px;
+  gap: 8px;
+  color: var(--primary, #3260A6);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.account-registration-form > label > span > small {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .account-select-loading {
@@ -301,7 +351,7 @@
   margin: 0;
   padding: 0;
   border: 0;
-  color: #26354d;
+  color: #334155;
 }
 
 .account-gender-field legend {
@@ -333,10 +383,21 @@
   accent-color: var(--accent);
 }
 
-.account-registration-form input,
-.account-registration-form select {
-  min-height: 40px;
-  padding: 8px 11px;
+.account-form.account-registration-form input,
+.account-form.account-registration-form select {
+  height: 48px;
+  min-height: 48px;
+  padding: 10px 13px;
+  border-color: #cbd5e1;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.account-form.account-registration-form input:focus,
+.account-form.account-registration-form select:focus {
+  border-color: #1d4ed8;
+  box-shadow: 0 0 0 3px rgb(29 78 216 / 13%);
 }
 
 .account-registration-form > .account-reference-error,
@@ -350,8 +411,14 @@
 }
 
 .account-registration-submit {
-  min-height: 42px;
-  padding: 9px 14px;
+  min-height: 50px;
+  margin-top: 4px;
+  background: var(--primary, #3260A6);
+  font-size: 15px;
+}
+
+.account-registration-submit:hover:not(:disabled) {
+  background: var(--primary-hover, #284E87);
 }
 
 .account-card-registration > .account-notice {
@@ -359,13 +426,15 @@
   margin-bottom: 12px;
 }
 
-.account-registration-footer { grid-column: 1 / -1; }
+.account-registration-footer {
+  margin-top: 22px;
+}
 
 .account-loading {
   display: flex;
   align-items: center;
   gap: 11px;
-  color: #17365d;
+  color: var(--primary, #3260A6);
   font-weight: 600;
 }
 
@@ -385,6 +454,12 @@
   .account-login-crest img {
     width: min(100%, 220px);
     max-height: 300px;
+  }
+}
+
+@media (max-width: 850px) {
+  .account-form.account-registration-form {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -408,20 +483,47 @@
 }
 
 @media (max-width: 639px) {
+  .account-registration-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .account-registration-sidebar {
+    position: relative;
+    min-height: 0;
+    height: auto;
+    gap: 28px;
+    padding: 28px 24px 18px;
+  }
+
+  .account-registration-sidebar-content {
+    margin: 0;
+  }
+
+  .account-registration-accent {
+    margin-bottom: 17px;
+  }
+
+  .account-registration-sidebar h1 {
+    max-width: 360px;
+    font-size: 32px;
+  }
+
+  .account-registration-sidebar p {
+    margin-top: 8px;
+    font-size: 14px;
+  }
+
   .account-page-registration {
-    padding: 16px 14px;
+    padding: 20px 14px 28px;
   }
 
   .account-card-registration {
-    grid-template-columns: minmax(0, 1fr);
     padding: 24px 20px;
+    border-radius: 15px;
   }
 
-  .account-registration-form {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .account-registration-new-fields {
-    grid-template-columns: minmax(0, 1fr);
+  .account-heading-registration {
+    margin-bottom: 21px;
   }
 
   .account-registration-form > label,
@@ -432,13 +534,22 @@
   }
 }
 
+@media (max-width: 640px) {
+  .account-form.account-registration-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 650px) {
   .account-page,
   .account-card,
   .account-login-layout,
-  .account-card-registration { min-width: 0; }
+  .account-card-registration,
+  .account-registration-layout { min-width: 0; }
   .account-form input,
   .account-form select { min-height: 48px; height: auto; font-size: 16px; }
+  .account-form.account-registration-form input,
+  .account-form.account-registration-form select { height: 48px; }
   .account-submit { width: 100%; min-height: 48px; font-size: 16px; }
   .account-back-link,
   .account-registration-footer .account-back-link { min-height: 44px; }
@@ -447,13 +558,10 @@
 }
 
 html[data-theme='dark'] .account-page { color: #e6edf6; background: #0c1522; }
-html[data-theme='dark'] .account-page-registration {
-  background:
-    linear-gradient(rgb(12 21 34 / 78%), rgb(12 21 34 / 82%)),
-    url('./assets/registration-background.png') center / cover no-repeat;
-}
+html[data-theme='dark'] .account-page-registration { background: #0c1522; }
 html[data-theme='dark'] .account-card { border-color: #33465e; background: #152235; }
 html[data-theme='dark'] .account-heading h1 { color: #d7e8ff; }
+html[data-theme='dark'] .account-heading-registration h2 { color: #d7e8ff; }
 html[data-theme='dark'] .account-form label { color: #d7e0ec; }
 html[data-theme='dark'] .account-form input,
 html[data-theme='dark'] .account-form select { border-color: #3a4b62; color: #e6edf6; background: #101c2c; }
@@ -461,6 +569,8 @@ html[data-theme='dark'] .account-form input::placeholder { color: #9aaac0; }
 html[data-theme='dark'] .account-form input:disabled,
 html[data-theme='dark'] .account-form select:disabled { color: #a7b5c8; background: #1b2b40; }
 html[data-theme='dark'] .account-switch { color: #a7b5c8; }
+html[data-theme='dark'] .account-heading-registration p,
+html[data-theme='dark'] .account-registration-form > label > span > small { color: #a7b5c8; }
 html[data-theme='dark'] .account-switch a,
 html[data-theme='dark'] .account-back-link { color: #a9c9f3; }
 html[data-theme='dark'] .account-notice-success { border-color: #235a41; color: #a7e6be; background: #173829; }

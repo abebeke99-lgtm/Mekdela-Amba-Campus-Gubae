@@ -1,9 +1,9 @@
 :root {
-  --medium-control-height: 38px;
+  --medium-control-height: 44px;
   --medium-control-font-size: 14px;
   --medium-label-font-size: 13px;
   --medium-page-title-size: 22px;
-  --medium-button-height: 38px;
+  --medium-button-height: 44px;
   --medium-button-font-size: 14px;
   --medium-field-gap: 12px;
   --medium-modal-width: 640px;
@@ -101,8 +101,6 @@ body .admin-users-table td {
 }
 
 @media (max-width: 650px) {
-  body .account-registration-form,
-  body .account-registration-new-fields,
   body .admin-edit-form,
   body .admin-department-modal-form,
   body .admin-settings-form,
@@ -127,11 +125,19 @@ body .admin-users-table td {
     width: 100%;
   }
 
-  body .account-registration-form > *,
-  body .account-registration-new-fields > *,
   body .admin-edit-form > *,
   body .admin-department-modal-form > *,
   body .admin-settings-form > * {
+    grid-column: 1;
+  }
+}
+
+@media (max-width: 640px) {
+  body .account-registration-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body .account-registration-form > * {
     grid-column: 1;
   }
 }

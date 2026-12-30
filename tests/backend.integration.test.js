@@ -105,9 +105,10 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
   assert.ok(migrationResult.rows.some((row) => row.version === '019_remove_student_titles.sql'));
   assert.ok(migrationResult.rows.some((row) => row.version === '020_year_level.sql'));
   assert.ok(migrationResult.rows.some((row) => row.version === '021_student_identity_uniqueness.sql'));
+  assert.ok(migrationResult.rows.some((row) => row.version === '027_admin_avatar_and_brand_logo.sql'));
 
   const expectedColumns = {
-    admins: ['id', 'username', 'password_hash', 'created_at', 'updated_at', 'is_active', 'first_name', 'middle_name', 'last_name', 'email', 'phone_number', 'gender', 'department_id', 'batch_section_id', 'year_level', 'region_id', 'zone_id', 'woreda_id'],
+    admins: ['id', 'username', 'password_hash', 'created_at', 'updated_at', 'is_active', 'first_name', 'middle_name', 'last_name', 'email', 'phone_number', 'avatar_url', 'gender', 'department_id', 'batch_section_id', 'year_level', 'region_id', 'zone_id', 'woreda_id'],
     students: ['id', 'first_name', 'middle_name', 'last_name', 'phone_number', 'email', 'department_id', 'batch_section_id', 'region_id', 'zone_id', 'woreda_id', 'password_hash', 'registration_status', 'created_at', 'updated_at', 'is_active', 'username', 'gender', 'age', 'year_level'],
     batch_sections: ['id', 'department_id', 'name', 'is_active', 'created_at', 'updated_at'],
     departments: ['id', 'name', 'created_at', 'updated_at', 'is_active'],
@@ -117,7 +118,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     contact_messages: ['id', 'full_name', 'mobile_phone', 'email', 'legacy_subject', 'message', 'submitted_at'],
     app_sessions: ['token_hash', 'admin_id', 'student_id', 'created_at', 'expires_at', 'last_seen_at'],
     audit_logs: ['id', 'actor_admin_id', 'actor_student_id', 'action', 'entity_type', 'entity_id', 'metadata', 'created_at'],
-    system_settings: ['id', 'is_open', 'closed_message', 'updated_at', 'updated_by'],
+    system_settings: ['id', 'is_open', 'closed_message', 'logo_url', 'updated_at', 'updated_by'],
     schema_migrations: ['version', 'applied_at'],
   };
   const columns = await database.query(
@@ -350,6 +351,10 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
       currentPassword: 'wrongpass',
       newPassword: 'Admin-Changed!2026',
     }).expect(401);
+    await request(app).put('/api/admin/password').send({
+      currentPassword: 'wrongpass',
+      newPassword: 'Admin-Changed!2026',
+    }).expect(401);
     await request(app).get('/api/admin/departments').expect(401);
     await admin.get('/api/student/information').expect(403);
     await admin.get('/api/students/me').expect(403);
@@ -374,6 +379,12 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     originalAdminProfile = adminProfileResult.body.profile;
     assert.equal(adminProfileResult.body.profile.role, 'admin');
     assert.equal(JSON.stringify(adminProfileResult.body).includes('password_hash'), false);
+    const accountProfile = await admin.get('/api/admin/profile').expect(200);
+    assert.equal(accountProfile.body.profile.role, 'admin');
+    assert.equal(JSON.stringify(accountProfile.body).includes('password_hash'), false);
+    const publicLogo = await request(app).get('/api/settings/logo').expect(200);
+    assert.ok(publicLogo.body.logoUrl === null || typeof publicLogo.body.logoUrl === 'string');
+    await admin.put('/api/admin/profile').send({ unexpected: true }).expect(400);
     const savedAdminProfile = await admin.put('/api/admin/settings/profile').send({
       firstName: `Admin${prefix}`,
       lastName: 'Integration',
@@ -1443,7 +1454,7 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     await staleAdminSession.post('/api/auth/login')
       .send({ identifier: process.env.TEST_ADMIN_USERNAME, password: process.env.TEST_ADMIN_PASSWORD })
       .expect(200);
-    await admin.put('/api/auth/admin/password').send({
+    await admin.put('/api/admin/password').send({
       currentPassword: process.env.TEST_ADMIN_PASSWORD,
       newPassword: changedAdminPassword,
     }).expect(200);

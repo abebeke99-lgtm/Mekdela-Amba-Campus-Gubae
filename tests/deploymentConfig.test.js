@@ -18,10 +18,30 @@ test('deployment config proxies API requests before the SPA fallback and checks 
   const rewrites = vercel.rewrites;
   assert.equal(rewrites[0].source, '/api/:path*');
   assert.equal(rewrites[0].destination, 'https://mekdela-student-registration-api.onrender.com/api/:path*');
-  assert.equal(rewrites[1].source, '/(.*)');
+  assert.equal(rewrites[1].source, '/uploads/:path*');
+  assert.equal(rewrites[1].destination, 'https://mekdela-student-registration-api.onrender.com/uploads/:path*');
+  assert.equal(rewrites[2].source, '/(.*)');
+
+  const assetCache = vercel.headers.find(({ source }) => source === '/assets/(.*)');
+  const imageCache = vercel.headers.find(({ source }) => source === '/images/(.*)');
+  assert.equal(assetCache.headers.find(({ key }) => key === 'Cache-Control').value, 'public, max-age=31536000, immutable');
+  assert.equal(imageCache.headers.find(({ key }) => key === 'Cache-Control').value, 'public, max-age=86400, stale-while-revalidate=604800');
 
   const render = readFileSync(new URL('../render.yaml', import.meta.url), 'utf8');
   assert.match(render, /healthCheckPath:\s*\/health/);
+});
+
+test('large JSON responses are gzip-compressed when requested', async () => {
+  app.get('/__compression-test', (_request, response) => {
+    response.json({ data: 'x'.repeat(2048) });
+  });
+
+  const result = await request(app)
+    .get('/__compression-test')
+    .set('Accept-Encoding', 'gzip')
+    .expect(200);
+
+  assert.equal(result.headers['content-encoding'], 'gzip');
 });
 
 test('production CORS allows the Vercel origin with credentials', async () => {

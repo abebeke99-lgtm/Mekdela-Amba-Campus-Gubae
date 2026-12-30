@@ -76,6 +76,15 @@ test('system status returns an API health payload and the configured system stat
 test('admin-only routes reject anonymous requests', async () => {
   await request(app).get('/api/admin/students').expect(401);
   await request(app).post('/api/admin/students').send({}).expect(401);
+  await request(app).get('/api/admin/profile').expect(401);
+  await request(app).put('/api/admin/profile').send({}).expect(401);
+  await request(app).put('/api/admin/password').send({
+    currentPassword: 'current-password',
+    newPassword: 'new-password',
+  }).expect(401);
+  await request(app).post('/api/admin/avatar').attach('image', Buffer.from('not-an-image'), 'avatar.jpg').expect(401);
+  await request(app).post('/api/admin/logo').attach('image', Buffer.from('not-an-image'), 'logo.jpg').expect(401);
+  await request(app).delete('/api/admin/logo').expect(401);
   await request(app)
     .put('/api/admin/settings/username')
     .send({ username: 'newadmin', currentPassword: 'current-password' })

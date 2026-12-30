@@ -29,13 +29,6 @@ import {
   X,
 } from 'lucide-react';
 import { api } from './services/api.js';
-import {
-  exportStudentsToExcel,
-  exportStudentsToCsv,
-  exportStudentsToSvg,
-  exportStudentsToWord,
-  printStudentsToPdf,
-} from './utils/downloads.js';
 import AdminUserManagement from './AdminUserManagement.jsx';
 import AdminSettings from './AdminSettings.jsx';
 import AdminContactMessages from './AdminContactMessages.jsx';
@@ -49,8 +42,10 @@ import { passwordLengthError } from './utils/passwordValidation.js';
 import { GENDER_OPTIONS, genderLabel } from './utils/studentFields.js';
 import { YEAR_LEVELS } from '../shared/yearLevels.js';
 import './admin.css';
+import { useBranding } from './BrandingContext.jsx';
+import { AdminLogoPage, AdminProfilePage } from './AdminAccountSettings.jsx';
 
-const PAGE_SIZE = 40;
+const PAGE_SIZE = 50;
 const STUDENT_TABLE_COLUMNS = [
   ['First Name', 'firstName'],
   ['Middle Name', 'middleName'],
@@ -169,9 +164,12 @@ function AppNotice({ notice, onDismiss }) {
 
 export default function AdminDashboard() {
   const { t, language } = useTranslation();
+  const { logoSrc } = useBranding();
   const [session, setSession] = useState({ status: 'checking', user: null, error: '' });
   const [activePage, setActivePage] = useState('Dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef(null);
   const [departments, setDepartments] = useState([]);
   const [years, setYears] = useState([]);
   const [departmentId, setDepartmentId] = useState('');
@@ -253,6 +251,24 @@ export default function AdminDashboard() {
   }, [session.status]);
 
   useEffect(() => {
+    if (session.status !== 'authenticated') return undefined;
+    const controller = new AbortController();
+    api.adminAccountProfile(controller.signal)
+      .then(({ profile }) => {
+        if (controller.signal.aborted) return;
+        setSession((current) => current.status === 'authenticated'
+          ? { ...current, user: { ...current.user, ...profile } }
+          : current);
+      })
+      .catch((error) => {
+        if (controller.signal.aborted || error?.name === 'AbortError') return;
+        if (error.status === 401) reportError(error);
+        else setNotice({ type: 'error', text: error.message || 'Unable to load administrator profile.' });
+      });
+    return () => controller.abort();
+  }, [session.status]);
+
+  useEffect(() => {
     if (!sidebarOpen) return undefined;
     function closeOnEscape(event) {
       if (event.key === 'Escape') setSidebarOpen(false);
@@ -260,6 +276,22 @@ export default function AdminDashboard() {
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [sidebarOpen]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return undefined;
+    function closeOnPointerDown(event) {
+      if (!accountMenuRef.current?.contains(event.target)) setAccountMenuOpen(false);
+    }
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') setAccountMenuOpen(false);
+    }
+    document.addEventListener('pointerdown', closeOnPointerDown);
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnPointerDown);
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [accountMenuOpen]);
 
   useEffect(() => {
     if (session.status !== 'authenticated') return undefined;
@@ -415,6 +447,13 @@ export default function AdminDashboard() {
       if (!records.length) {
         setNotice({ type: 'info', text: 'There are no student records to export.' });
       } else {
+        const {
+          exportStudentsToExcel,
+          exportStudentsToCsv,
+          exportStudentsToSvg,
+          exportStudentsToWord,
+          printStudentsToPdf,
+        } = await import('./utils/downloads.js');
         const exportActions = {
           word: {
             run: exportStudentsToWord,
@@ -620,7 +659,7 @@ export default function AdminDashboard() {
     <div className={`admin-shell ${sidebarOpen ? 'navigation-open' : ''}`}>
       {sidebarOpen && <button className="admin-navigation-backdrop" aria-label={t('Close navigation')} onClick={() => setSidebarOpen(false)} />}
       <aside className="admin-sidebar" id="admin-navigation">
-        <div className="admin-sidebar-brand"><span className="admin-logo-mark"><GraduationCap size={28} /></span><span className="admin-brand-copy"><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>{t('Student Management System')}</small></span></div>
+        <div className="admin-sidebar-brand"><span className="admin-logo-mark"><img src={logoSrc} alt="" /></span><span className="admin-brand-copy"><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>{t('Student Management System')}</small></span></div>
         <nav className="admin-nav" aria-label={t('Admin navigation')}>
           {NAV_ITEMS.map(({ label, icon: Icon }) => <button key={label} className={`admin-nav-item ${activePage === label ? 'active' : ''} ${label === 'Logout' ? 'logout' : ''}`} aria-current={activePage === label ? 'page' : undefined} disabled={label === 'Logout' && loggingOut} onClick={() => label === 'Logout' ? logout() : (setActivePage(label), setNotice(null), setSidebarOpen(false))}><Icon size={19} /><span>{label === 'Logout' && loggingOut ? t('Logging out…') : t(label)}</span>{activePage === label && <i />}</button>)}
         </nav>
@@ -631,9 +670,17 @@ export default function AdminDashboard() {
           <button className="admin-menu-toggle" type="button" aria-label={t(sidebarOpen ? 'Close navigation menu' : 'Open navigation menu')} aria-controls="admin-navigation" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((open) => !open)}><Menu size={21} /></button>
           <div className="admin-header-title"><span>{t('Student Management System')}</span><h1>{t(activePage)}</h1></div>
           <div className="admin-topbar-actions">
-            <div className="admin-user-menu" aria-label={t('Signed-in administrator')}>
-              <span className="admin-top-avatar">{adminInitials(user)}</span>
-              <span><strong>{user?.name || user?.fullName || user?.email || t('Administrator')}</strong><small>{user?.email || t('Administrator account')}</small></span>
+            <div className="admin-account-menu-wrap" ref={accountMenuRef}>
+              <button className="admin-user-menu" type="button" aria-label={t('Administrator account menu')} aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}>
+                <span className="admin-top-avatar">{user?.avatarUrl ? <img src={api.assetUrl(user.avatarUrl)} alt="" /> : adminInitials(user)}</span>
+                <span><strong>{adminName(user)}</strong><small>{user?.email || t('Administrator account')}</small></span>
+                <ChevronDown size={15} aria-hidden="true" />
+              </button>
+              {accountMenuOpen && <div className="admin-account-menu" role="menu">
+                <button type="button" role="menuitem" onClick={() => { setActivePage('My Profile'); setNotice(null); setAccountMenuOpen(false); }}><Settings size={16} />{t('My Profile')}</button>
+                <button type="button" role="menuitem" onClick={() => { setActivePage('Change Logo'); setNotice(null); setAccountMenuOpen(false); }}><Image size={16} />{t('Change Logo')}</button>
+                <button type="button" role="menuitem" disabled={loggingOut} onClick={() => { setAccountMenuOpen(false); logout(); }}><LogOut size={16} />{t(loggingOut ? 'Logging out…' : 'Logout')}</button>
+              </div>}
             </div>
           </div>
         </header>
@@ -760,6 +807,17 @@ export default function AdminDashboard() {
             user: { ...current.user, ...updatedUser },
           }))}
         />}
+        {activePage === 'My Profile' && <div className="admin-page-content">
+          <AdminProfilePage onUserUpdated={(updatedUser) => setSession((current) => ({
+            ...current,
+            user: { ...current.user, ...updatedUser },
+          }))} />
+          <footer className="admin-system-footer"><span className={`connection-dot ${connection}`} /><span>{t('System Status')}: {t(connection === 'connected' ? 'API connected' : connection === 'issue' ? 'Connection issue' : 'Checking...')}</span><span className="admin-session-status"><ShieldCheck size={17} />{t('Administrator session secured')}</span></footer>
+        </div>}
+        {activePage === 'Change Logo' && <div className="admin-page-content">
+          <AdminLogoPage />
+          <footer className="admin-system-footer"><span className={`connection-dot ${connection}`} /><span>{t('System Status')}: {t(connection === 'connected' ? 'API connected' : connection === 'issue' ? 'Connection issue' : 'Checking...')}</span><span className="admin-session-status"><ShieldCheck size={17} />{t('Administrator session secured')}</span></footer>
+        </div>}
         <FooterCredit />
       </main>
 

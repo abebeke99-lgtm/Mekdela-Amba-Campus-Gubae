@@ -228,7 +228,7 @@ router.post('/auth/register', registrationLimiter, async (request, response) => 
   response.status(201).json({ student });
 });
 
-router.put('/auth/admin/password', requireAdmin, async (request, response) => {
+router.put(['/auth/admin/password', '/admin/password'], requireAdmin, async (request, response) => {
   const input = validate(adminPasswordUpdateSchema, request.body);
   if (input.currentPassword === input.newPassword) {
     throw new HttpError(400, 'The new password must be different from the current password.');

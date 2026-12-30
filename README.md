@@ -19,6 +19,7 @@ This project contains the Mekdela Amba Campus Gubae public website (`/`, `/about
 - To provision the first admin, set `INITIAL_ADMIN_USERNAME` and `INITIAL_ADMIN_PASSWORD` locally, then run `npm run admin:create`. It only works while the `admins` table is empty; it is not a public registration route. Remove those bootstrap values afterward. New passwords must contain at least 8 characters and no more than 72 UTF-8 bytes; they are stored as bcrypt hashes.
 - Migration `002_department_management.sql` adds the department active status and inserts the 18 approved department names with conflict-safe matching. Registration department choices come from the database; region, zone, and woreda names are entered by users and no sample locations are seeded.
 - Migrations `004_user_management.sql` and `005_admin_profile.sql` add account active-status fields and nullable administrator first/last names. These are additive migrations and preserve existing account and student records.
+- Migration `027_admin_avatar_and_brand_logo.sql` adds the administrator avatar path and site-logo path without removing or rewriting existing data. The administrator profile reuses the existing name, email, and phone columns; uploaded images are stored under `server/uploads` and only their paths are stored in PostgreSQL.
 - Migrations `011`-`013` standardize gender and add the contact mobile-phone field.
 - Migration `020_year_level.sql` retains `batch_sections`, its keys, and the student/admin foreign-key columns. It standardizes only recognized year-level labels and aborts transactionally if a student still has no verified year level or a value is unsupported; it never assigns a fallback academic level. Resolve those records from authoritative history before applying migrations.
 - Students cannot change their own year level. An administrator can set it through the student editor after checking an authoritative academic record; the updated level is recorded in the student audit event.
@@ -32,8 +33,9 @@ This project contains the Mekdela Amba Campus Gubae public website (`/`, `/about
 This repository is a single npm package, not an npm workspaces monorepo. Deploy the same repository root as two services:
 
 - **Render API:** Root Directory `.`; Build Command `npm ci --omit=dev`; Start Command `npm start`. The root `render.yaml` contains this configuration and uses `/health` as its health check. It does not run Vite or build the frontend.
-- **Vercel frontend:** Use the repository root, build with `npm ci && npm run build`, and publish `dist`. The browser calls the same-origin `/api/*` paths; `vercel.json` forwards those requests to Render and serves the SPA fallback from `/index.html`. No `VITE_API_URL` is needed in Vercel.
+- **Vercel frontend:** Use the repository root, build with `npm ci && npm run build`, and publish `dist`. `vercel.json` forwards `/api/*` and `/uploads/*` to Render and serves the SPA fallback from `/index.html`. No `VITE_API_URL` is needed in Vercel.
 - Render requires `DATABASE_URL`, `SESSION_SECRET`, `NODE_ENV=production`, `DB_DIALECT=postgres`, and `CORS_ORIGINS` set to the exact active Vercel production origin. Render supplies `PORT`; the API listens on `0.0.0.0`. The allowlisted origin is credentialed, and production session cookies remain `Secure`, `HttpOnly`, and `SameSite=None`; mutation origin checks remain enabled.
+- Administrator images are written to `server/uploads` by default. Set `UPLOADS_DIR` to a persistent mounted directory on deployments so saved avatar/logo paths continue working after a service restart or redeploy.
 - SMTP settings are optional and only needed for contact email delivery. `DIRECT_URL` and `MIGRATION_DATABASE_NAME` are for separately approved migration runs; they are not needed to start the Render API. Do not configure test or bootstrap-admin credentials on production services.
 
 ## Administrator API
@@ -44,6 +46,11 @@ All admin routes must enforce administrator authorization. Use a secure, HTTP-on
 |---|---|---|
 | `GET` | `/api/admin/settings/profile` | Return the signed-in administrator's own profile; no password data is returned. |
 | `PUT` | `/api/admin/settings/profile` | Update the signed-in administrator's first name and, optionally, username. |
+| `GET` / `PUT` | `/api/admin/profile` | Read or update the signed-in administrator's name, email, and phone. |
+| `POST` | `/api/admin/avatar` | Save the signed-in administrator's JPG, PNG, or WEBP profile photo (maximum 2 MB). |
+| `PUT` | `/api/admin/password` | Verify the current password, hash the new password, and rotate the signed-in session. `/api/auth/admin/password` remains available for compatibility. |
+| `GET` | `/api/settings/logo` | Publicly return the configured site-logo path, or `null` to use the default graduation-cap logo. |
+| `POST` / `DELETE` | `/api/admin/logo` | Upload an administrator-selected logo or reset the site to its default logo. Uploads are verified by file signature and limited to JPG, PNG, or WEBP up to 2 MB. |
 | `PUT` | `/api/admin/settings/username` | Change the signed-in administrator's username after current-password verification; usernames are 3–30 characters, case-insensitively unique, and may contain only letters, numbers, dots, and underscores. |
 | `PUT` | `/api/auth/admin/password` | Verify the current password, bcrypt-hash the new password, and rotate the signed-in session while invalidating other admin sessions. |
 | `GET` | `/api/admin/users/summary` | Return database-derived total users, students, active users, and inactive users. |
@@ -114,12 +121,12 @@ For cross-origin deployments, configure the API's CORS allowlist and credential 
 
 Database foreign keys enforce region → zone → woreda consistency and prevent deleting reference records that are in use. Student registration and profile updates resolve text location names to records within the entered parent hierarchy. Audit entries exclude passwords and phone/email values.
 
-The project does not include an official university logo asset or a preloaded location dataset. Public registration can create user-submitted location records; administrators can add or maintain reference data through the admin-only endpoints.
+The site includes a default graduation-cap logo that administrators can replace from the account menu. Public registration can create user-submitted location records; administrators can add or maintain reference data through the admin-only endpoints.
 
 ## Tests and verification
 
 - `npm run lint` checks the JavaScript and JSX source, tests, and build configuration with ESLint.
 - `npm test` runs the existing frontend tests, backend validation/security tests, and an opt-in real-PostgreSQL integration workflow.
-- The integration workflow requires a dedicated test database URL (`TEST_DATABASE_URL`), a provisioned test admin username/password, and test session secret (`TEST_SESSION_SECRET`); `TEST_DATABASE_NAME` can optionally override the expected database name. It verifies all migrations, the exact 18 unique active departments, admin-only department CRUD, case-insensitive duplicate rejection, safe deletion, student relationship preservation after renaming, active-department visibility to registration, inactive-department exclusion, contact message storage and admin-only review, authenticated student search/filter/sort/pagination and detail fields, unified admin/student authentication and role redirects, public student registration and duplicate phone rejection, administrator profile access/update, password verification and session rotation, role authorization, and database-backed dashboard analytics. It creates uniquely named temporary rows and removes only those rows in `finally`; run it against a disposable test database/branch, not production.
+- The integration workflow requires a dedicated test database URL (`TEST_DATABASE_URL`), a provisioned test admin username/password, and test session secret (`TEST_SESSION_SECRET`); `TEST_DATABASE_NAME` can optionally override the expected database name. It verifies all migrations, the exact 18 unique active departments, admin-only department CRUD, case-insensitive duplicate rejection, safe deletion, student relationship preservation after renaming, active-department visibility to registration, inactive-department exclusion, contact message storage and admin-only review, authenticated student search/filter/sort/pagination and detail fields, unified admin/student authentication and role redirects, public student registration and duplicate phone rejection, administrator profile access, password verification and session rotation, role authorization, and database-backed dashboard analytics. It creates uniquely named temporary rows and removes only those rows in `finally`; run it against a disposable test database/branch, not production.
 - `npm run build` builds the existing React frontend. `npm run start` starts the API. `GET /api/health` reports a database connection only after a real `SELECT 1`.
 - Use a disposable test database/branch for integration writes. Do not use production for test data or bootstrap an administrator without approved credentials.

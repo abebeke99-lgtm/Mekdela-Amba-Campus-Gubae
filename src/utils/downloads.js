@@ -462,9 +462,9 @@ export function createStudentsPrintableHtml(students, departmentLabel, language 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Student Information</title>
 <style>
 *{box-sizing:border-box}body{margin:0;padding:18px;color:#1e293b;font:8pt Arial,sans-serif}
-h1{margin:0;color:#17365d;font-size:18pt}body>header{margin-bottom:14px;padding-bottom:8px;border-bottom:2px solid #2563eb}
+h1{margin:0;color:#3260A6;font-size:18pt}body>header{margin-bottom:14px;padding-bottom:8px;border-bottom:2px solid #3260A6}
 body>header p{margin:5px 0 0;color:#475569;font-size:8pt}.student-table{width:100%;table-layout:fixed;border-collapse:collapse}
-thead{display:table-header-group}th{padding:6px 4px;border:1px solid #17365d;color:#fff;background:#17365d;font-size:7pt;text-align:left;white-space:nowrap}
+thead{display:table-header-group}th{padding:6px 4px;border:1px solid #3260A6;color:#fff;background:#3260A6;font-size:7pt;text-align:left;white-space:nowrap}
 td{height:25px;padding:4px;border:1px solid #cbd5e1;text-align:left;vertical-align:middle;white-space:nowrap}
 td span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}tbody tr:nth-child(even){background:#f1f5f9}
 @page{size:landscape;margin:10mm 8mm 14mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:7pt Arial,sans-serif;color:#475569}}
@@ -499,7 +499,7 @@ export function createStudentsSvg(students, departmentLabel, language = 'en') {
   let x = tableX;
   const header = studentExportHeaders(language).map((label, index) => {
     const columnWidth = widths[index];
-    const cell = `<rect x="${x}" y="${tableY}" width="${columnWidth}" height="${headerHeight}" fill="#17365d" stroke="#fff"/>
+    const cell = `<rect x="${x}" y="${tableY}" width="${columnWidth}" height="${headerHeight}" fill="#3260A6" stroke="#fff"/>
       <text x="${x + 6}" y="${tableY + 24}" fill="#fff" font-size="10" font-weight="700">${xmlEscape(label)}</text>`;
     x += columnWidth;
     return cell;
@@ -521,7 +521,7 @@ export function createStudentsSvg(students, departmentLabel, language = 'en') {
   <title id="student-report-title">Student Information</title>
   <desc id="student-report-description">${xmlEscape(subtitle)}</desc>
   <rect width="100%" height="100%" fill="#fff"/>
-  <text x="${tableX}" y="${titleY}" fill="#17365d" font-family="Arial, sans-serif" font-size="22" font-weight="700">Student Information</text>
+  <text x="${tableX}" y="${titleY}" fill="#3260A6" font-family="Arial, sans-serif" font-size="22" font-weight="700">Student Information</text>
   <text x="${tableX}" y="66" fill="#475569" font-family="Arial, sans-serif" font-size="12">${xmlEscape(subtitle)}</text>
   <g font-family="Arial, sans-serif">${header}${body}</g>
 </svg>`;

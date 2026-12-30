@@ -5,6 +5,7 @@ import App from './App.jsx';
 import RouteErrorBoundary from './components/RouteErrorBoundary.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import { TranslationProvider, useTranslation } from './i18n/TranslationProvider.jsx';
+import { BrandingProvider } from './BrandingContext.jsx';
 import { SystemStatusBanner, SystemStatusProvider } from './system/SystemStatusProvider.jsx';
 import { retryImport } from './utils/retryImport.js';
 import './styles.css';
@@ -51,14 +52,16 @@ const RootView = legacyContactMessagesRoute
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <TranslationProvider>
-      <SystemStatusProvider>
-        <SystemStatusBanner />
-        <RouteErrorBoundary>
-          <Suspense fallback={<LoadingScreen />}>
-            <RootView />
-          </Suspense>
-        </RouteErrorBoundary>
-      </SystemStatusProvider>
+      <BrandingProvider>
+        <SystemStatusProvider>
+          <SystemStatusBanner />
+          <RouteErrorBoundary>
+            <Suspense fallback={<LoadingScreen />}>
+              <RootView />
+            </Suspense>
+          </RouteErrorBoundary>
+        </SystemStatusProvider>
+      </BrandingProvider>
     </TranslationProvider>
   </React.StrictMode>,
 );

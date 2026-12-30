@@ -72,6 +72,26 @@ const requiredEmail = z.string({ error: 'Enter your email address.' })
   .min(1, 'Enter your email address.')
   .email('Enter a valid email address.')
   .max(254, 'Email address must be 254 characters or fewer.');
+const optionalAdminEmail = z.preprocess(
+  (value) => typeof value === 'string' && value.trim() === '' ? null : value,
+  z.string().trim().email('Enter a valid email address.')
+    .max(254, 'Email address must be 254 characters or fewer.')
+    .nullable(),
+);
+const optionalAdminPhone = z.preprocess(
+  (value) => typeof value === 'string' && value.trim() === '' ? null : value,
+  z.string().trim()
+    .regex(/^\+?[0-9]{7,15}$/, 'Enter a valid phone number.')
+    .nullable(),
+);
+const adminPersonalName = z.string().trim().min(1).max(80)
+  .regex(/^[\p{L}\p{M} '\u2019-]+$/u, 'Enter a valid name.');
+const optionalAdminPersonalName = z.preprocess(
+  (value) => typeof value === 'string' && value.trim() === '' ? null : value,
+  z.string().trim().max(80)
+    .regex(/^[\p{L}\p{M} '\u2019-]+$/u, 'Enter a valid name.')
+    .nullable(),
+);
 export { YEAR_LEVELS };
 const yearLevel = z.enum(YEAR_LEVELS);
 const gender = z.enum(['M', 'F']);
@@ -88,6 +108,13 @@ export const adminProfileUpdateSchema = z.object({
   firstName: name,
   username: z.string().trim().min(1).max(80).optional(),
   currentPassword: providedPassword.optional(),
+}).strict();
+export const adminAccountProfileUpdateSchema = z.object({
+  firstName: adminPersonalName,
+  middleName: optionalAdminPersonalName,
+  lastName: adminPersonalName,
+  email: optionalAdminEmail,
+  phone: optionalAdminPhone,
 }).strict();
 export const adminUsernameChangeSchema = z.object({
   username: adminUsername,
@@ -170,7 +197,7 @@ export const publicStudentRegistrationSchema = z.object({
   firstName: registrationName,
   middleName: registrationName,
   lastName: registrationName,
-  spiritualName,
+  spiritualName: optionalSpiritualName,
   birthYear,
   registrationYearId: uuid,
   email: requiredEmail,
@@ -294,7 +321,7 @@ export const woredaCreateSchema = z.object({ name, zoneId: uuid }).strict();
 
 export const studentListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(200).default(8),
+  pageSize: z.coerce.number().int().min(1).max(200).default(50),
   search: z.string().trim().max(100).default(''),
   departmentId: uuid.optional(),
   year: z.coerce.number().int().refine((value) => String(value).length === 4, 'Year E.C. must be a 4-digit year.').optional(),

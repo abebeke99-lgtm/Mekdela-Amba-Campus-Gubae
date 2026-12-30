@@ -10,6 +10,10 @@ const identityMigration = await readFile(
   new URL('../server/migrations/021_student_identity_uniqueness.sql', import.meta.url),
   'utf8',
 );
+const adminBrandingMigration = await readFile(
+  new URL('../server/migrations/027_admin_avatar_and_brand_logo.sql', import.meta.url),
+  'utf8',
+);
 const migrationRunner = await readFile(
   new URL('../server/scripts/migrate.js', import.meta.url),
   'utf8',
@@ -30,6 +34,14 @@ test('student identity migration only adds the intended unique indexes', () => {
   assert.match(identityMigration, /CREATE UNIQUE INDEX IF NOT EXISTS students_email_normalized_uq/);
   assert.doesNotMatch(identityMigration, /\bDROP\s+(?:TABLE|COLUMN)\b/i);
   assert.doesNotMatch(identityMigration, /\bDELETE\s+FROM\b/i);
+});
+
+test('admin branding migration only adds nullable columns and preserves existing records', () => {
+  assert.match(adminBrandingMigration, /ADD COLUMN IF NOT EXISTS avatar_url text/i);
+  assert.match(adminBrandingMigration, /ADD COLUMN IF NOT EXISTS logo_url text/i);
+  assert.doesNotMatch(adminBrandingMigration, /\bDROP\s+(?:TABLE|COLUMN)\b/i);
+  assert.doesNotMatch(adminBrandingMigration, /\bDELETE\s+FROM\b/i);
+  assert.doesNotMatch(adminBrandingMigration, /\bTRUNCATE\b/i);
 });
 
 test('test migrations require an explicit non-production database name', () => {

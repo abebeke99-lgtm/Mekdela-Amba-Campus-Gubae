@@ -8,7 +8,7 @@
 .admin-settings-field > input,
 .admin-settings-field > select,
 .admin-settings-field > textarea,
-.admin-settings-password-wrap > input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; outline: 0; color: #1e293b; background: #fff; font: inherit; font-size: 14px; }
+.admin-settings-password-wrap > input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; outline: 0; color: #334155; background: #fff; font: inherit; font-size: 14px; }
 .admin-settings-field > textarea { min-height: 84px; padding: 10px 12px; resize: vertical; }
 .admin-settings-field > input[readonly] { color: #52647a; background: #f8fafc; }
 .admin-settings-field > input:focus,
@@ -19,10 +19,10 @@
 .admin-settings-password-hint { margin: -4px 0 0; color: #52647a; font-size: 12px; line-height: 1.5; }
 .admin-settings-field.wide { grid-column: 1 / -1; }
 .admin-settings-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 9px; }
-.admin-settings-actions button { min-height: 40px; }
+.admin-settings-actions button { min-height: 44px; }
 .admin-settings-password-wrap { position: relative; display: block; }
 .admin-settings-password-wrap > input { padding-right: 46px; }
-.admin-settings-password-toggle { position: absolute; top: 1px; right: 3px; display: grid; width: 38px; height: 42px; place-items: center; transform: none; border: 0; border-radius: 7px; color: #64748b; background: transparent; cursor: pointer; }
+.admin-settings-password-toggle { position: absolute; top: 1px; right: 3px; display: grid; width: 44px; height: 44px; place-items: center; transform: none; border: 0; border-radius: 7px; color: #64748b; background: transparent; cursor: pointer; }
 .admin-settings-password-toggle:hover { color: var(--navy); background: #f1f5f9; }
 .admin-settings-password-toggle:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
 .admin-settings-status-control { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #f8fafc; }
@@ -43,6 +43,18 @@
 .admin-settings-notice.success { border-color: #bbf7d0; color: #166534; background: #f0fdf4; }
 .admin-settings-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-color: #fee4e2; color: #b42318; background: #fef3f2; }
 .admin-settings-loading { display: flex; align-items: center; gap: 8px; color: #52647a; font-size: 13px; }
+.admin-account-settings-page { max-width: 900px; }
+.admin-account-profile-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.admin-account-avatar-row { display: flex; min-width: 0; align-items: center; gap: 16px; margin-bottom: 20px; }
+.admin-account-avatar-preview { display: grid; width: 76px; height: 76px; flex: 0 0 auto; place-items: center; overflow: hidden; border: 1px solid var(--line); border-radius: 50%; color: #64748b; background: #f1f5f9; }
+.admin-account-avatar-preview img { width: 100%; height: 100%; object-fit: cover; }
+.admin-account-photo-field { flex: 1; }
+.admin-account-avatar-row > button { flex: 0 0 auto; }
+.admin-account-logo-help { margin: -4px 0 16px; color: #52647a; font-size: 13px; line-height: 1.5; }
+.admin-account-logo-preview { display: grid; width: min(100%, 240px); aspect-ratio: 1; place-items: center; overflow: hidden; margin: 0 auto 20px; border: 1px dashed #cbd5e1; border-radius: 14px; background: #f8fafc; }
+.admin-account-logo-preview img { width: 100%; height: 100%; padding: 12px; object-fit: contain; }
+.admin-account-logo-field { margin-bottom: 16px; }
+.admin-account-logo-actions { justify-content: space-between; }
 
 @media (max-width: 650px) {
   .admin-settings-page { gap: 12px; }
@@ -62,6 +74,11 @@
   .admin-settings-field > textarea { min-height: 96px; }
   .admin-settings-actions { align-items: stretch; }
   .admin-settings-actions button { min-height: 44px; flex: 1 1 120px; }
+  .admin-account-profile-form { grid-template-columns: 1fr; }
+  .admin-account-avatar-row { align-items: stretch; flex-wrap: wrap; }
+  .admin-account-photo-field { flex-basis: calc(100% - 92px); }
+  .admin-account-avatar-row > button { flex: 1 1 100%; }
+  .admin-account-logo-actions { flex-direction: column-reverse; }
   .admin-settings-password-toggle { width: 44px; height: 44px; }
   .admin-settings-dialog-backdrop { align-items: start; padding: 8px; }
   .admin-settings-dialog { max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; }
@@ -85,3 +102,6 @@ html[data-theme='dark'] .admin-settings-password-toggle:hover { color: #e6edf6; 
 html[data-theme='dark'] .admin-settings-notice.success { border-color: #235a41; color: #a7e6be; background: #173829; }
 html[data-theme='dark'] .admin-settings-error { border-color: #653b42; color: #ffb8bd; background: #3d242b; }
 html[data-theme='dark'] .admin-settings-loading { color: #a7b5c8; }
+html[data-theme='dark'] .admin-account-logo-help { color: #a7b5c8; }
+html[data-theme='dark'] .admin-account-avatar-preview,
+html[data-theme='dark'] .admin-account-logo-preview { border-color: #3a4b62; background: #101c2c; }

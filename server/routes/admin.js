@@ -8,6 +8,7 @@ import {
   normalizePhone,
   adminUserListQuerySchema,
   adminProfileUpdateSchema,
+  adminAccountProfileUpdateSchema,
   adminSystemStatusSchema,
   adminUserPasswordResetSchema,
   adminUserStatusSchema,
@@ -44,9 +45,34 @@ import {
   writeAudit,
 } from '../services/apiHelpers.js';
 import { readSystemStatus } from '../services/systemStatus.js';
+import {
+  removeStoredImage,
+  saveImageFile,
+  singleImageUpload,
+} from '../services/imageStorage.js';
 
 const router = Router();
 const requireAdmin = requireRole('admin');
+
+async function removeImageWithLogging(imageUrl, operation) {
+  try {
+    await removeStoredImage(imageUrl);
+  } catch (error) {
+    console.error(`Unable to remove an old ${operation} image.`, {
+      code: error?.code || 'IMAGE_CLEANUP_FAILED',
+    });
+  }
+}
+
+async function removeNewImageAfterFailure(imageUrl) {
+  try {
+    await removeStoredImage(imageUrl);
+  } catch (error) {
+    console.error('Unable to remove a newly uploaded image after its database update failed.', {
+      code: error?.code || 'IMAGE_CLEANUP_FAILED',
+    });
+  }
+}
 
 function buildUserListCte(adminYearLevelExpression) {
   return `WITH users AS (
@@ -295,6 +321,125 @@ router.get('/admin/users/summary', requireAdmin, async (_request, response) => {
          + (SELECT count(*)::int FROM admins WHERE is_active = FALSE) AS "inactiveUsers"`,
   );
   response.json({ summary: result.rows[0] });
+});
+
+router.get('/admin/profile', requireAdmin, async (request, response) => {
+  const result = await routeDatabase().query(
+    `SELECT id, username, first_name, middle_name, last_name, email, phone_number,
+            avatar_url, is_active,
+            id = (SELECT id FROM admins ORDER BY created_at, id LIMIT 1) AS can_manage_roles
+     FROM admins WHERE id = $1`,
+    [request.auth.userId],
+  );
+  if (!result.rowCount) throw new HttpError(404, 'Administrator account not found.');
+  response.json({ profile: adminIdentity(result.rows[0]) });
+});
+
+router.put('/admin/profile', requireAdmin, async (request, response) => {
+  const input = validate(adminAccountProfileUpdateSchema, request.body);
+  const profile = await transaction(async (client) => {
+    const result = await client.query(
+      `UPDATE admins
+       SET first_name = $1, middle_name = $2, last_name = $3, email = $4,
+           phone_number = $5, updated_at = now()
+       WHERE id = $6 AND is_active = TRUE
+       RETURNING id, username, first_name, middle_name, last_name, email, phone_number,
+                 avatar_url, is_active,
+                 id = (SELECT id FROM admins ORDER BY created_at, id LIMIT 1) AS can_manage_roles`,
+      [input.firstName, input.middleName, input.lastName, input.email, input.phone, request.auth.userId],
+    );
+    if (!result.rowCount) throw new HttpError(404, 'Administrator account not found.');
+    await writeAudit(client, request, 'admin.profile.updated', 'admin', request.auth.userId);
+    return adminIdentity(result.rows[0]);
+  }).catch((error) => {
+    if (error?.code === '23505' && error.constraint === 'admins_email_ci_uq') {
+      throw new HttpError(409, 'An administrator account already uses this email address.', {
+        fieldErrors: { email: 'This email address is already registered.' },
+      });
+    }
+    if (error?.code === '23505' && error.constraint === 'admins_phone_number_uq') {
+      throw new HttpError(409, 'An administrator account already uses this phone number.', {
+        fieldErrors: { phone: 'This phone number is already registered.' },
+      });
+    }
+    throw error;
+  });
+  response.json({ profile });
+});
+
+router.post('/admin/avatar', requireAdmin, singleImageUpload, async (request, response) => {
+  if (!request.file) throw new HttpError(400, 'Choose a JPG, PNG, or WEBP image to upload.');
+  const avatarUrl = await saveImageFile(request.file.buffer);
+  let updated;
+  try {
+    updated = await transaction(async (client) => {
+      const current = await client.query(
+        'SELECT avatar_url FROM admins WHERE id = $1 AND is_active = TRUE FOR UPDATE',
+        [request.auth.userId],
+      );
+      if (!current.rowCount) throw new HttpError(404, 'Administrator account not found.');
+      const result = await client.query(
+        `UPDATE admins SET avatar_url = $1, updated_at = now()
+         WHERE id = $2
+         RETURNING id, username, first_name, middle_name, last_name, email, phone_number,
+                   avatar_url, is_active,
+                   id = (SELECT id FROM admins ORDER BY created_at, id LIMIT 1) AS can_manage_roles`,
+        [avatarUrl, request.auth.userId],
+      );
+      await writeAudit(client, request, 'admin.avatar.updated', 'admin', request.auth.userId);
+      return {
+        profile: adminIdentity(result.rows[0]),
+        previousAvatarUrl: current.rows[0].avatar_url,
+      };
+    });
+  } catch (error) {
+    await removeNewImageAfterFailure(avatarUrl);
+    throw error;
+  }
+  await removeImageWithLogging(updated.previousAvatarUrl, 'administrator avatar');
+  response.json({ profile: updated.profile });
+});
+
+router.post('/admin/logo', requireAdmin, singleImageUpload, async (request, response) => {
+  if (!request.file) throw new HttpError(400, 'Choose a JPG, PNG, or WEBP image to upload.');
+  const logoUrl = await saveImageFile(request.file.buffer);
+  let previousLogoUrl;
+  try {
+    previousLogoUrl = await transaction(async (client) => {
+      const current = await client.query(
+        'SELECT logo_url FROM system_settings WHERE id = 1 FOR UPDATE',
+      );
+      if (!current.rowCount) throw new HttpError(503, 'Site branding settings are unavailable.');
+      await client.query(
+        'UPDATE system_settings SET logo_url = $1, updated_at = now(), updated_by = $2 WHERE id = 1',
+        [logoUrl, request.auth.userId],
+      );
+      await writeAudit(client, request, 'admin.logo.updated', 'system_settings', null);
+      return current.rows[0].logo_url;
+    });
+  } catch (error) {
+    await removeNewImageAfterFailure(logoUrl);
+    throw error;
+  }
+  await removeImageWithLogging(previousLogoUrl, 'site logo');
+  response.json({ logoUrl });
+});
+
+router.delete('/admin/logo', requireAdmin, async (request, response) => {
+  const previousLogoUrl = await transaction(async (client) => {
+    const current = await client.query(
+      'SELECT logo_url FROM system_settings WHERE id = 1 FOR UPDATE',
+    );
+    if (!current.rowCount) throw new HttpError(503, 'Site branding settings are unavailable.');
+    await client.query(
+      'UPDATE system_settings SET logo_url = NULL, updated_at = now(), updated_by = $1 WHERE id = 1',
+      [request.auth.userId],
+    );
+    await writeAudit(client, request, 'admin.logo.reset', 'system_settings', null);
+    return current.rows[0].logo_url;
+  });
+  await removeImageWithLogging(previousLogoUrl, 'site logo');
+  response.json({ logoUrl: null });
 });
 
 router.get('/admin/settings/profile', requireAdmin, async (request, response) => {

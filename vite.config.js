@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
       dedupe: ['react', 'react-dom'],
     },
     optimizeDeps: {
-      include: ['react', 'react-dom', 'react/jsx-runtime', 'docx', 'fflate'],
+      include: ['react', 'react-dom', 'react/jsx-runtime'],
     },
     server: {
       proxy: {
@@ -38,6 +38,10 @@ export default defineConfig(({ mode }) => {
               }));
             });
           },
+        },
+        '/uploads': {
+          target: apiTarget,
+          changeOrigin: true,
         },
       },
     },

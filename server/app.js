@@ -1,9 +1,11 @@
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import helmet from 'helmet';
 import { pool } from './db.js';
 import { errorHandler, HttpError } from './errors.js';
 import { sessionMiddleware } from './sessions.js';
+import { uploadDirectory } from './services/imageStorage.js';
 import systemRoutes, { healthCheck } from './routes/system.js';
 import authRoutes from './routes/auth.js';
 import referenceRoutes from './routes/reference.js';
@@ -43,6 +45,15 @@ app.use(cors({
     return callback(new HttpError(403, 'This origin is not allowed.'));
   },
   credentials: true,
+}));
+app.use(compression());
+app.use('/uploads', express.static(uploadDirectory, {
+  fallthrough: true,
+  immutable: true,
+  maxAge: '1y',
+  setHeaders(response) {
+    response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  },
 }));
 app.use(express.json({ limit: '32kb', strict: true }));
 

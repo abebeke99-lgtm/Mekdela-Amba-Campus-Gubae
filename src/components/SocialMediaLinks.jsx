@@ -20,11 +20,11 @@ const icons = {
 
 export default function SocialMediaLinks({ links = {}, className = '', marquee = true }) {
   const platforms = [
-    ['telegram', 'Telegram'],
-    ['youtube', 'YouTube'],
     ['whatsapp', 'WhatsApp'],
     ['facebook', 'Facebook'],
     ['linkedin', 'LinkedIn'],
+    ['telegram', 'Telegram'],
+    ['youtube', 'YouTube'],
   ];
   if (!marquee) {
     return (

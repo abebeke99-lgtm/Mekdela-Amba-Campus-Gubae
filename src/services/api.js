@@ -4,6 +4,7 @@ const API_REQUEST_TIMEOUT_MS = 15_000;
 const STARTUP_REQUEST_TIMEOUT_MS = 30_000;
 const STARTUP_RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 8_000];
 const SERVER_STARTING_MESSAGE = 'Server is starting, please wait a moment...';
+const SERVER_OFFLINE_MESSAGE = 'Unable to reach the backend API. Check that it is running and that the frontend API URL is correct.';
 
 const configuredApiUrl = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL;
 const API_ORIGIN = configuredApiUrl
@@ -54,15 +55,15 @@ async function request(path, options = {}) {
         credentials: 'include',
         headers: {
           Accept: 'application/json',
-          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-          ...options.headers,
+          ...(typeof requestOptions.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+          ...requestOptions.headers,
         },
       });
     } catch (error) {
       if (callerSignal?.aborted) throw error;
       if (timedOut) throw new ApiError('The request timed out. Please try again.', 0);
       if (error?.name === 'AbortError') throw error;
-      throw new ApiError('Server offline', 0);
+      throw new ApiError(SERVER_OFFLINE_MESSAGE, 0);
     }
 
     if (response.status === 204 || response.status === 205) return null;
@@ -163,6 +164,16 @@ export const api = {
       if (error?.status === 401) return { user: null };
       throw error;
     }
+  },
+
+  async publicLogo(signal) {
+    return request('/api/settings/logo', { signal });
+  },
+
+  assetUrl(imagePath) {
+    if (!imagePath) return '';
+    if (/^(?:https?:|data:|blob:)/i.test(imagePath)) return imagePath;
+    return apiUrl(imagePath.startsWith('/') ? imagePath : `/${imagePath}`);
   },
 
   async registerStudent(values) {
@@ -377,6 +388,33 @@ export const api = {
     return request('/api/admin/settings/profile', { signal });
   },
 
+  async adminAccountProfile(signal) {
+    return request('/api/admin/profile', { signal });
+  },
+
+  async updateAdminAccountProfile(values) {
+    return request('/api/admin/profile', {
+      method: 'PUT',
+      body: JSON.stringify(values),
+    });
+  },
+
+  async uploadAdminAvatar(file) {
+    const formData = new FormData();
+    formData.append('image', file);
+    return request('/api/admin/avatar', { method: 'POST', body: formData });
+  },
+
+  async uploadAdminLogo(file) {
+    const formData = new FormData();
+    formData.append('image', file);
+    return request('/api/admin/logo', { method: 'POST', body: formData });
+  },
+
+  async resetAdminLogo() {
+    return request('/api/admin/logo', { method: 'DELETE' });
+  },
+
   async changeAdminUsername(values) {
     return request('/api/admin/settings/username', {
       method: 'PUT',
@@ -392,7 +430,7 @@ export const api = {
   },
 
   async changeAdminPassword(values) {
-    return request('/api/auth/admin/password', {
+    return request('/api/admin/password', {
       method: 'PUT',
       body: JSON.stringify(values),
     });
@@ -499,7 +537,7 @@ export const api = {
     return getCollection(payload, 'items');
   },
 
-  async students({ departmentId = '', year = '', yearLevel = '', gender = '', search = '', page = 1, pageSize = 8, sortBy = 'registrationDate', sortOrder = 'desc', signal } = {}) {
+  async students({ departmentId = '', year = '', yearLevel = '', gender = '', search = '', page = 1, pageSize = 50, sortBy = 'registrationDate', sortOrder = 'desc', signal } = {}) {
     const query = new URLSearchParams({
       page: String(page),
       pageSize: String(pageSize),

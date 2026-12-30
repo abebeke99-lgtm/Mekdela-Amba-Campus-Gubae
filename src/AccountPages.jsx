@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import PasswordField from './components/PasswordField.jsx';
 import FooterCredit from './components/FooterCredit.jsx';
-import loginCrest from './assets/login-crest.png';
+import loginCrest from './assets/login-crest.webp';
 import { api } from './services/api.js';
 import { passwordLengthError } from './utils/passwordValidation.js';
 import { GENDER_OPTIONS } from './utils/studentFields.js';
@@ -268,10 +268,9 @@ export function RegistrationPage() {
     else if (!/^[\p{L}\p{M} ]+$/u.test(lastName)) {
       nextErrors.lastName = 'Enter your name using letters only.';
     }
-    if (!spiritualName) nextErrors.spiritualName = 'Spiritual name is required.';
-    else if (Array.from(spiritualName).length < 2) nextErrors.spiritualName = 'Spiritual name must be at least 2 characters.';
-    else if (Array.from(spiritualName).length > 100) nextErrors.spiritualName = 'Spiritual name must be 100 characters or fewer.';
-    else if (!/^[\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]+$/u.test(spiritualName)) nextErrors.spiritualName = 'Spiritual name must use Amharic (Ethiopic) or English letters.';
+    if (spiritualName && Array.from(spiritualName).length < 2) nextErrors.spiritualName = 'Spiritual name must be at least 2 characters.';
+    else if (spiritualName && Array.from(spiritualName).length > 100) nextErrors.spiritualName = 'Spiritual name must be 100 characters or fewer.';
+    else if (spiritualName && !/^[\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]+$/u.test(spiritualName)) nextErrors.spiritualName = 'Spiritual name must use Amharic (Ethiopic) or English letters.';
     if (!Number.isInteger(birthYear) || String(values.birthYear || '').length !== 4) nextErrors.birthYear = 'Birth Year (E.C.) must be a 4-digit year.';
     if (!email) nextErrors.email = 'Email is required.';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) nextErrors.email = 'Enter a valid email address.';
@@ -336,11 +335,20 @@ export function RegistrationPage() {
 
   return (
     <div className="account-layout">
-      <main className="account-page account-page-registration">
-        <section className="account-card account-card-registration" aria-labelledby="register-title">
-        <div className="account-heading account-heading-registration">
-          <h1 id="register-title">{t('Student Registration')}</h1>
-        </div>
+      <main className="account-registration-layout">
+        <aside className="account-registration-sidebar" aria-labelledby="registration-sidebar-title">
+          <div className="account-registration-sidebar-content">
+            <span className="account-registration-accent" aria-hidden="true" />
+            <h1 id="registration-sidebar-title">{t('Student Registration')}</h1>
+            <p>{t('Create your student account.')}</p>
+          </div>
+        </aside>
+        <div className="account-page-registration">
+          <section className="account-card account-card-registration" aria-labelledby="register-title">
+          <div className="account-heading account-heading-registration">
+            <h2 id="register-title">{t('Create your account')}</h2>
+            <p>{t('Enter your details to get started.')}</p>
+          </div>
         {error && <div className="account-notice account-notice-error" role="alert">{t(error)}</div>}
         <form className="account-form account-registration-form" onSubmit={submit} noValidate>
           <label>
@@ -367,24 +375,22 @@ export function RegistrationPage() {
             }} />
             {fieldErrors.lastName && <small className="account-field-error">{t(fieldErrors.lastName)}</small>}
           </label>
-          <div className="account-registration-new-fields">
-            <label>
-              <span>{t('Spiritual Name')}</span>
-              <input name="spiritualName" maxLength={100} required aria-invalid={Boolean(fieldErrors.spiritualName)} onChange={(event) => {
-                event.target.value = event.target.value.replace(/[^\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]/gu, '');
-                setFieldErrors((current) => ({ ...current, spiritualName: undefined }));
-              }} />
-              {fieldErrors.spiritualName && <small className="account-field-error">{t(fieldErrors.spiritualName)}</small>}
-            </label>
-            <label>
-              <span>{t('Birth Year (E.C.)')}</span>
-              <input name="birthYear" type="number" inputMode="numeric" step="1" required aria-invalid={Boolean(fieldErrors.birthYear)} onChange={(event) => {
-                event.target.value = event.target.value.replace(/[^0-9]/g, '').slice(0, 4);
-                setFieldErrors((current) => ({ ...current, birthYear: undefined }));
-              }} />
-              {fieldErrors.birthYear && <small className="account-field-error">{t(fieldErrors.birthYear)}</small>}
-            </label>
-          </div>
+          <label>
+            <span>{t('Spiritual Name')} <small>{t('(optional)')}</small></span>
+            <input name="spiritualName" maxLength={100} aria-invalid={Boolean(fieldErrors.spiritualName)} onChange={(event) => {
+              event.target.value = event.target.value.replace(/[^\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]/gu, '');
+              setFieldErrors((current) => ({ ...current, spiritualName: undefined }));
+            }} />
+            {fieldErrors.spiritualName && <small className="account-field-error">{t(fieldErrors.spiritualName)}</small>}
+          </label>
+          <label>
+            <span>{t('Birth Year (E.C.)')}</span>
+            <input name="birthYear" type="number" inputMode="numeric" step="1" required aria-invalid={Boolean(fieldErrors.birthYear)} onChange={(event) => {
+              event.target.value = event.target.value.replace(/[^0-9]/g, '').slice(0, 4);
+              setFieldErrors((current) => ({ ...current, birthYear: undefined }));
+            }} />
+            {fieldErrors.birthYear && <small className="account-field-error">{t(fieldErrors.birthYear)}</small>}
+          </label>
           <fieldset className="account-gender-field" aria-invalid={Boolean(fieldErrors.gender)} aria-describedby={fieldErrors.gender ? 'registration-gender-error' : undefined}>
             <legend>{t('Gender')}</legend>
             <div className="account-gender-options">
@@ -527,6 +533,7 @@ export function RegistrationPage() {
           <a className="account-back-link" href="/"><ArrowLeft size={16} /> {t('Back to Home')}</a>
         </div>
         </section>
+        </div>
       </main>
       <FooterCredit />
     </div>

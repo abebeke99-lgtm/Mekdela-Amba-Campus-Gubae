@@ -18,9 +18,9 @@ test('React JSX uses the automatic runtime', () => {
   assert.ok(config.plugins.flat().some((plugin) => plugin.name === 'vite:react-babel'));
 });
 
-test('heavy dashboard export dependencies are optimized at startup', () => {
+test('heavy dashboard export dependencies are not optimized at startup', () => {
   const config = viteConfig({ command: 'serve', mode: 'development' });
-  assert.deepEqual(config.optimizeDeps.include, ['react', 'react-dom', 'react/jsx-runtime', 'docx', 'fflate']);
+  assert.deepEqual(config.optimizeDeps.include, ['react', 'react-dom', 'react/jsx-runtime']);
 });
 
 test('the development API proxy uses VITE_API_BASE_URL', () => {

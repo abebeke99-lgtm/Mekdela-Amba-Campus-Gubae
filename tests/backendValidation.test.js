@@ -5,6 +5,7 @@ import {
   adminInitialCreateSchema,
   adminPasswordUpdateSchema,
   adminProfileUpdateSchema,
+  adminAccountProfileUpdateSchema,
   adminSystemStatusSchema,
   adminUsernameChangeSchema,
   adminUsernameUpdateSchema,
@@ -93,6 +94,16 @@ test('new passwords share the eight-character and bcrypt byte limits', () => {
     password: 'Abc12345',
   }).success, true);
   assert.equal(publicStudentRegistrationSchema.safeParse(publicRegistration).success, true);
+  assert.equal(publicStudentRegistrationSchema.safeParse({
+    ...publicRegistration,
+    spiritualName: '',
+  }).success, true);
+  const { spiritualName: _spiritualName, ...registrationWithoutSpiritualName } = publicRegistration;
+  assert.equal(publicStudentRegistrationSchema.safeParse(registrationWithoutSpiritualName).success, true);
+  assert.equal(publicStudentRegistrationSchema.safeParse({
+    ...publicRegistration,
+    spiritualName: '1 invalid',
+  }).success, false);
   assert.equal(studentCreateSchema.safeParse({
     ...validAdminStudent,
     password: 'Abc12345',
@@ -213,6 +224,36 @@ test('administrator profile updates no longer require last name and allow a cond
   assert.equal(adminProfileUpdateSchema.safeParse({
     firstName: 'Aster',
     username: '   ',
+  }).success, false);
+});
+
+test('administrator account profile validates names and normalizes optional contact fields', () => {
+  assert.deepEqual(adminAccountProfileUpdateSchema.parse({
+    firstName: '  Aster ',
+    middleName: '',
+    lastName: '  Bekele ',
+    email: '',
+    phone: '',
+  }), {
+    firstName: 'Aster',
+    middleName: null,
+    lastName: 'Bekele',
+    email: null,
+    phone: null,
+  });
+  assert.equal(adminAccountProfileUpdateSchema.safeParse({
+    firstName: 'Aster',
+    middleName: '',
+    lastName: 'Bekele',
+    email: 'not-an-email',
+    phone: '',
+  }).success, false);
+  assert.equal(adminAccountProfileUpdateSchema.safeParse({
+    firstName: 'Aster',
+    middleName: '',
+    lastName: 'Bekele',
+    email: '',
+    phone: '12',
   }).success, false);
 });
 
@@ -496,6 +537,9 @@ test('student self updates trim and validate only editable profile fields', () =
 });
 
 test('student and user lists accept only standard gender filters and reject age fields', () => {
+  assert.equal(studentListQuerySchema.parse({}).pageSize, 50);
+  assert.equal(studentListQuerySchema.parse({ page: 2, pageSize: 50 }).pageSize, 50);
+  assert.equal(studentListQuerySchema.parse({ pageSize: 200 }).pageSize, 200);
   assert.equal(studentListQuerySchema.safeParse({ gender: 'M', sortBy: 'gender' }).success, true);
   assert.equal(studentListQuerySchema.safeParse({ sortBy: 'firstName' }).success, true);
   assert.equal(studentListQuerySchema.safeParse({ sortBy: 'middleName' }).success, true);

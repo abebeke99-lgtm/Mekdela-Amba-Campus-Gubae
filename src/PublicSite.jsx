@@ -25,6 +25,7 @@ import { useTranslation } from './i18n/TranslationProvider.jsx';
 import PreferenceControls from './components/PreferenceControls.jsx';
 import SocialMediaLinks from './components/SocialMediaLinks.jsx';
 import Footer from './components/Footer.jsx';
+import { useBranding } from './BrandingContext.jsx';
 import './public-site.css';
 
 const DEPARTMENT_ICONS = [Leaf, Code2, BookOpen, Monitor, GraduationCap, Sparkles];
@@ -37,12 +38,12 @@ const FEATURES = [
   { title: 'Administrative Management', description: 'Authorized administrators can manage student registrations and records.', icon: ShieldCheck },
 ];
 const HOME_CAROUSEL_IMAGES = [
-  { src: '/images/home/psalms-cover.jpg', alt: 'The Psalms of David book cover in Amharic and English.' },
-  { src: '/images/home/psalms-book.jpg', alt: 'Religious books, including a red Psalms volume.' },
-  { src: '/images/home/trinity.jpg', alt: 'An Ethiopian Orthodox icon of the Holy Trinity.' },
-  { src: '/images/home/gabriel.jpg', alt: 'Saint Gabriel depicted in an Ethiopian Orthodox icon.' },
-  { src: '/images/home/medhanealem.jpg', alt: 'An icon of Jesus Christ, venerated as Medhanealem.' },
-  { src: '/images/home/mariam.jpg', alt: 'The Virgin Mary holding the Child Jesus.' },
+  { src: '/images/home/psalms-cover.webp', width: 359, height: 557, alt: 'The Psalms of David book cover in Amharic and English.' },
+  { src: '/images/home/psalms-book.webp', width: 388, height: 515, alt: 'Religious books, including a red Psalms volume.' },
+  { src: '/images/home/trinity.webp', width: 335, height: 597, alt: 'An Ethiopian Orthodox icon of the Holy Trinity.' },
+  { src: '/images/home/gabriel.webp', width: 414, height: 740, alt: 'Saint Gabriel depicted in an Ethiopian Orthodox icon.' },
+  { src: '/images/home/medhanealem.webp', width: 415, height: 739, alt: 'An icon of Jesus Christ, venerated as Medhanealem.' },
+  { src: '/images/home/mariam.webp', width: 240, height: 240, alt: 'The Virgin Mary holding the Child Jesus.' },
 ];
 
 function HomeImageCarousel() {
@@ -125,9 +126,18 @@ function HomeImageCarousel() {
           aria-label={t('Campus and community images')}
           aria-roledescription={t('carousel')}
         >
-          {HOME_CAROUSEL_IMAGES.map(({ src, alt }) => (
+          {HOME_CAROUSEL_IMAGES.map(({ src, width, height, alt }, index) => (
             <div className="home-carousel-slide" key={src}>
-              <img className="home-carousel-image" src={src} alt={t(alt)} />
+              <img
+                className="home-carousel-image"
+                src={src}
+                width={width}
+                height={height}
+                alt={t(alt)}
+                loading={index === 0 ? 'eager' : 'lazy'}
+                fetchPriority={index === 0 ? 'high' : 'low'}
+                decoding="async"
+              />
             </div>
           ))}
         </div>
@@ -157,6 +167,7 @@ function HomeImageCarousel() {
 
 function Header({ page }) {
   const { t } = useTranslation();
+  const { logoSrc } = useBranding();
   const [menuOpen, setMenuOpen] = useState(false);
   const [socialLinks, setSocialLinks] = useState({});
   useEffect(() => {
@@ -183,15 +194,27 @@ function Header({ page }) {
   return (
     <header className="public-header">
       <div className="public-header-top">
-        <div className="public-header-contact">
-          <a href="mailto:bekelea906@gmail.com"><Mail size={15} />bekelea906@gmail.com</a>
-          <a href="tel:+251986481821"><Phone size={15} />0986481821</a>
+        <div className="public-header-contact" role="group" aria-label={t('Contact information')}>
+          <div className="public-header-contact-track">
+            {[0, 1].map((copy) => (
+              <div className="public-header-contact-copy" key={copy} aria-hidden={copy === 1 ? 'true' : undefined}>
+                <a href="mailto:bekelea906@gmail.com" tabIndex={copy === 1 ? -1 : undefined}>
+                  <Mail size={15} aria-hidden="true" />
+                  bekelea906@gmail.com
+                </a>
+                <a href="tel:+251986481821" tabIndex={copy === 1 ? -1 : undefined}>
+                  <Phone size={15} aria-hidden="true" />
+                  0986481821
+                </a>
+              </div>
+            ))}
+          </div>
         </div>
-        <SocialMediaLinks links={socialLinks} marquee />
+        <SocialMediaLinks links={socialLinks} className="public-header-social" marquee />
       </div>
       <div className="public-header-inner">
         <a className="public-brand" href="/" aria-label="Mekdela Amba Campus Gubae homepage">
-          <span className="public-brand-mark"><GraduationCap size={25} /></span>
+          <span className="public-brand-mark"><img src={logoSrc} alt="" /></span>
           <span className="public-brand-copy"><strong>Mekdela Amba Campus Gubae</strong><small lang="am">መቅደላ አምባ ግቢ ጉባኤ</small><small>{t('Student Registration System')}</small></span>
         </a>
         <button
@@ -210,7 +233,7 @@ function Header({ page }) {
           ))}
           <a className="public-nav-login" href="/login" onClick={() => setMenuOpen(false)}>{t('Login')}</a>
           <a className="public-nav-register" href="/register" onClick={() => setMenuOpen(false)}>{t('Register Student')} <ArrowRight size={15} /></a>
-          <PreferenceControls />
+          <PreferenceControls className="public-header-preferences" />
         </nav>
       </div>
     </header>

@@ -111,7 +111,7 @@ export function adminIdentity(row) {
   const firstName = row.first_name || '';
   const middleName = row.middle_name || '';
   const lastName = row.last_name || '';
-  return {
+  const identity = {
     id: row.id,
     username: row.username,
     firstName: firstName || null,
@@ -123,6 +123,12 @@ export function adminIdentity(row) {
     isActive: row.is_active,
     canManageRoles: row.can_manage_roles === true,
   };
+  if (Object.hasOwn(row, 'phone_number')) {
+    identity.phone = row.phone_number || null;
+    identity.phoneNumber = row.phone_number || null;
+  }
+  if (Object.hasOwn(row, 'avatar_url')) identity.avatarUrl = row.avatar_url || null;
+  return identity;
 }
 
 export function studentRecord(row) {

@@ -2,7 +2,7 @@
   width: 100%;
   margin-top: auto;
   color: #d8e2ee;
-  background: #122b49;
+  background: var(--primary, #3260A6);
 }
 
 .site-footer-main {
@@ -30,8 +30,8 @@
   flex: 0 0 auto;
   place-items: center;
   border-radius: 12px;
-  color: #15365b;
-  background: #e5edf6;
+  color: #fff;
+  background: var(--primary, #3260A6);
 }
 
 .site-footer-brand-copy {

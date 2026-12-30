@@ -14,7 +14,7 @@
 .admin-users-toolbar { display: grid; grid-template-columns: minmax(180px, 1.8fr) repeat(4, minmax(105px, 1fr)); gap: 11px; padding: 0 20px 16px; }
 .admin-users-toolbar label { display: grid; gap: 5px; color: #475569; font-size: 10px; font-weight: 600; }
 .admin-users-toolbar input,
-.admin-users-toolbar select { width: 100%; height: 39px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; outline: 0; color: #1e293b; background: #fff; font: inherit; font-size: 11px; }
+.admin-users-toolbar select { width: 100%; height: 39px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; outline: 0; color: #334155; background: #fff; font: inherit; font-size: 11px; }
 .admin-users-toolbar input:focus,
 .admin-users-toolbar select:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgb(59 130 246 / 12%); }
 .admin-users-search { position: relative; align-self: end; display: flex !important; align-items: center; }
@@ -40,7 +40,7 @@
 .admin-user-actions { display: flex; align-items: center; gap: 6px; }
 .admin-user-actions button { display: grid; width: 44px; height: 44px; flex: 0 0 44px; place-items: center; border: 1.5px solid #b8c8da; border-radius: 8px; color: #436080; background: #fff; cursor: pointer; }
 .admin-user-actions button svg { width: 20px; height: 20px; }
-.admin-user-actions button:hover:not(:disabled) { border-color: #17365d; color: #17365d; background: #eaf2fc; }
+.admin-user-actions button:hover:not(:disabled) { border-color: var(--primary, #3260A6); color: var(--primary, #3260A6); background: #eaf2fc; }
 .admin-user-actions button.delete { border-color: #e5aaa5; color: #b42318; }
 .admin-user-delete-separator { width: 1px; height: 30px; margin: 0 2px; background: #d9e2ec; }
 .admin-user-actions button:disabled { cursor: not-allowed; opacity: .4; }
@@ -57,7 +57,7 @@
 .admin-users-pagination > div { display: flex; align-items: center; gap: 10px; }
 .admin-users-pagination button,
 .admin-users-pagination > div > span { font-weight: 700; }
-.admin-users-pagination button { min-height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; color: #294565; background: #fff; font-family: inherit; cursor: pointer; }
+.admin-users-pagination button { min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; color: #294565; background: #fff; font-family: inherit; cursor: pointer; }
 .admin-users-pagination button:disabled { cursor: not-allowed; opacity: .45; }
 .admin-user-modal-loading { display: flex; align-items: center; gap: 10px; width: min(100%, 420px); color: #475569; font-size: 12px; }
 .admin-user-details-modal { width: min(100%, 760px); }
