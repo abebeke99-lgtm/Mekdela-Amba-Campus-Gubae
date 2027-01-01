@@ -20,12 +20,13 @@ import {
   studentSelfUpdateSchema,
   studentUpdateSchema,
   adminUserListQuerySchema,
+  adminUserBulkSchema,
   YEAR_LEVELS,
   unifiedLoginSchema,
   validate,
 } from '../server/validation.js';
 import { databaseError, HttpError } from '../server/errors.js';
-import { createStudentWithDuplicateCheck, findStudent } from '../server/services/apiHelpers.js';
+import { createStudentWithDuplicateCheck, findAdmin, findStudent } from '../server/services/apiHelpers.js';
 
 const validStudent = {
   firstName: 'Aster',
@@ -369,6 +370,16 @@ test('managed user creation defaults to student and only accepts the supported r
   };
   assert.equal(managedUserCreateSchema.parse(registration).role, 'student');
   assert.equal(managedUserCreateSchema.parse({ ...registration, role: 'admin' }).role, 'admin');
+  const { spiritualName: _spiritualName, birthYear: _birthYear, ...adminWithoutStudentFields } = registration;
+  assert.equal(managedUserCreateSchema.safeParse({
+    ...adminWithoutStudentFields,
+    role: 'admin',
+    isActive: false,
+  }).success, true);
+  assert.equal(managedUserCreateSchema.safeParse({
+    ...adminWithoutStudentFields,
+    role: 'student',
+  }).success, false);
   assert.equal(managedUserCreateSchema.safeParse({ ...registration, role: 'owner' }).success, false);
   assert.equal(managedUserCreateSchema.safeParse({ ...registration, birthDate: '2000-01-01' }).success, false);
 });
@@ -551,8 +562,27 @@ test('student and user lists accept only standard gender filters and reject age 
   assert.equal(studentListQuerySchema.safeParse({ gender: 'Female' }).success, false);
   assert.equal(studentListQuerySchema.safeParse({ age: 21 }).success, false);
   assert.equal(adminUserListQuerySchema.safeParse({ gender: 'F', sortBy: 'gender' }).success, true);
+  assert.equal(adminUserListQuerySchema.safeParse({ year: '2019' }).success, true);
+  assert.equal(adminUserListQuerySchema.safeParse({ year: '19' }).success, false);
   assert.equal(adminUserListQuerySchema.safeParse({ gender: 'female' }).success, false);
   assert.equal(adminUserListQuerySchema.safeParse({ age: 21 }).success, false);
+});
+
+test('bulk user actions accept unique valid account identities and normalize UUID case', () => {
+  const users = [
+    { role: 'student', id: '4AEE8DD5-11FA-4E16-A4DD-E682CFA79C40' },
+    { role: 'admin', id: '4b2d42cc-795e-4e5e-86a6-5891c17874e5' },
+  ];
+  assert.deepEqual(adminUserBulkSchema.parse({ users }), {
+    users: [
+      { ...users[0], id: users[0].id.toLowerCase() },
+      users[1],
+    ],
+  });
+  assert.equal(adminUserBulkSchema.safeParse({ users: [users[0], users[0]] }).success, false);
+  assert.equal(adminUserBulkSchema.safeParse({ users: [{ ...users[0], role: 'owner' }] }).success, false);
+  assert.equal(adminUserBulkSchema.safeParse({ users: [] }).success, false);
+  assert.equal(adminUserBulkSchema.safeParse({ users: Array(101).fill(users[0]) }).success, false);
 });
 
 test('year-level options have the exact shared order and values', () => {
@@ -600,6 +630,8 @@ test('student detail maps year level without exposing removed lookup fields', as
           email: 'aster@example.test',
           gender: 'F',
           year_level: '1st Year',
+          batch_section_id: 'section-id',
+          batch_section_name: 'First Year',
           department_id: 'department-id',
           department_name: 'Computer Science',
           region_id: 'region-id',
@@ -629,6 +661,8 @@ test('student detail maps year level without exposing removed lookup fields', as
   assert.equal(student.lastName, 'Bekele');
   assert.equal(student.username, 'student-user');
   assert.equal(student.isActive, false);
+  assert.equal(student.batchSectionId, 'section-id');
+  assert.equal(student.batchSection, 'First Year');
   assert.equal(student.registrationStatus, 'Registered');
   assert.ok(student.registrationDate instanceof Date);
   assert.ok(student.createdAt instanceof Date);
@@ -637,6 +671,41 @@ test('student detail maps year level without exposing removed lookup fields', as
   assert.deepEqual(Object.keys(student).filter((key) => /password/i.test(key)), []);
   assert.match(queries[1], /s\.username[\s\S]*s\.is_active[\s\S]*s\.registration_status[\s\S]*s\.created_at/);
   assert.match(queries[1], /s\.year_level/);
+  assert.match(queries[1], /LEFT JOIN batch_sections bs ON bs\.id = s\.batch_section_id/);
+});
+
+test('administrator details include profile image and batch section without credential fields', async () => {
+  let queryText = '';
+  const admin = await findAdmin({
+    async query(sql, values) {
+      queryText = sql;
+      assert.deepEqual(values, ['admin-id']);
+      return {
+        rows: [{
+          id: 'admin-id',
+          username: 'admin-user',
+          first_name: 'Aster',
+          middle_name: null,
+          last_name: 'Bekele',
+          avatar_url: '/uploads/admin-avatar.webp',
+          batch_section_id: 'section-id',
+          batch_section_name: 'First Year',
+          department_id: null,
+          department_name: null,
+          created_at: new Date('2026-01-01T00:00:00.000Z'),
+          updated_at: new Date('2026-01-02T00:00:00.000Z'),
+        }],
+      };
+    },
+  }, 'admin-id');
+
+  assert.equal(admin.avatarUrl, '/uploads/admin-avatar.webp');
+  assert.equal(admin.batchSectionId, 'section-id');
+  assert.equal(admin.batchSection, 'First Year');
+  assert.equal(admin.updatedAt.toISOString(), '2026-01-02T00:00:00.000Z');
+  assert.match(queryText, /a\.avatar_url/);
+  assert.match(queryText, /LEFT JOIN batch_sections bs ON bs\.id = a\.batch_section_id/);
+  assert.deepEqual(Object.keys(admin).filter((key) => /password/i.test(key)), []);
 });
 
 test('student detail does not join any year-level lookup table', async () => {

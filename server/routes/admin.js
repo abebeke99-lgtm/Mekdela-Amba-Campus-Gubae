@@ -7,6 +7,7 @@ import { HttpError } from '../errors.js';
 import {
   normalizePhone,
   adminUserListQuerySchema,
+  adminUserBulkSchema,
   adminProfileUpdateSchema,
   adminAccountProfileUpdateSchema,
   adminSystemStatusSchema,
@@ -86,9 +87,10 @@ function buildUserListCte(adminYearLevelExpression) {
          false AS "isProtected", s.department_id AS "departmentId", s.email,
          r.name AS region, z.name AS zone, w.name AS woreda,
          s.registration_status AS "registrationStatus",
-         s.gender, s.year_level AS "yearLevel"
+         s.gender, s.year_level AS "yearLevel", y.year::text AS "registrationYear"
   FROM students s
   LEFT JOIN departments d ON d.id = s.department_id
+  LEFT JOIN years y ON y.id = s.registration_year_id
   JOIN regions r ON r.id = s.region_id
   JOIN zones z ON z.id = s.zone_id
   JOIN woredas w ON w.id = s.woreda_id
@@ -104,7 +106,8 @@ function buildUserListCte(adminYearLevelExpression) {
          a.department_id AS "departmentId", a.email,
          r.name AS region, z.name AS zone, w.name AS woreda,
          NULL::text AS "registrationStatus", a.gender,
-         ${adminYearLevelExpression} AS "yearLevel"
+         ${adminYearLevelExpression} AS "yearLevel",
+         NULL::text AS "registrationYear"
   FROM admins a
   LEFT JOIN departments d ON d.id = a.department_id
   LEFT JOIN batch_sections bs ON bs.id = a.batch_section_id
@@ -156,6 +159,60 @@ async function isInitialAdmin(database, id) {
     'SELECT id FROM admins ORDER BY created_at, id LIMIT 1',
   );
   return result.rows[0]?.id === id;
+}
+
+async function lockBulkUsers(client, users) {
+  const groups = {};
+  for (const { id, role } of users) {
+    groups[role] ||= { ids: [] };
+    groups[role].ids.push(id);
+  }
+  for (const role of ['admin', 'student']) {
+    const group = groups[role];
+    if (!group) continue;
+    group.ids.sort();
+    const table = role === 'admin' ? 'admins' : 'students';
+    const result = await client.query(
+      `SELECT id FROM ${table} WHERE id = ANY($1::uuid[]) FOR UPDATE`,
+      [group.ids],
+    );
+    if (result.rowCount !== group.ids.length) throw new HttpError(404, 'One or more user accounts could not be found.');
+  }
+  return groups;
+}
+
+async function updateBulkUserStatus(users, isActive, request) {
+  return transaction(async (client) => {
+    const groups = await lockBulkUsers(client, users);
+    if (!isActive) {
+      if (groups.admin?.ids.includes(request.auth.userId)) {
+        throw new HttpError(409, 'You cannot deactivate your own administrator account.');
+      }
+      const initialAdminId = (await client.query(
+        'SELECT id FROM admins ORDER BY created_at, id LIMIT 1',
+      )).rows[0]?.id;
+      if (initialAdminId && groups.admin?.ids.includes(initialAdminId)) {
+        throw new HttpError(409, 'The initial administrator account cannot be deactivated.');
+      }
+    }
+    for (const role of ['admin', 'student']) {
+      const group = groups[role];
+      if (!group) continue;
+      const table = role === 'admin' ? 'admins' : 'students';
+      await client.query(
+        `UPDATE ${table} SET is_active = $1, updated_at = now() WHERE id = ANY($2::uuid[])`,
+        [isActive, group.ids],
+      );
+      if (!isActive) {
+        const sessionColumn = role === 'admin' ? 'admin_id' : 'student_id';
+        await client.query(`DELETE FROM app_sessions WHERE ${sessionColumn} = ANY($1::uuid[])`, [group.ids]);
+      }
+    }
+    for (const user of users) {
+      await writeAudit(client, request, `user.${isActive ? 'activated' : 'deactivated'}`, user.role, user.id, { isActive });
+    }
+    return users.length;
+  });
 }
 
 router.get('/admin/dashboard/statistics', requireAdmin, async (_request, response) => {
@@ -653,6 +710,10 @@ router.get('/admin/users', requireAdmin, async (request, response) => {
     values.push(query.gender);
     conditions.push(`gender = $${values.length}`);
   }
+  if (query.year) {
+    values.push(query.year);
+    conditions.push(`"registrationYear" = $${values.length}`);
+  }
   if (query.search) {
     values.push(`%${query.search}%`);
     const position = values.length;
@@ -660,6 +721,7 @@ router.get('/admin/users', requireAdmin, async (request, response) => {
       coalesce("firstName", '') ILIKE $${position}
       OR coalesce("middleName", '') ILIKE $${position}
       OR coalesce("lastName", '') ILIKE $${position}
+      OR concat_ws(' ', coalesce("firstName", ''), coalesce("middleName", ''), coalesce("lastName", '')) ILIKE $${position}
       OR coalesce("spiritualName", '') ILIKE $${position}
       OR coalesce(username, '') ILIKE $${position}
       OR coalesce("phoneNumber", '') ILIKE $${position}
@@ -699,6 +761,45 @@ router.get('/admin/users', requireAdmin, async (request, response) => {
   response.json({ items: result.rows, total: count.rows[0].total });
 });
 
+router.post('/admin/users/bulk/activate', requireAdmin, async (request, response) => {
+  const { users } = validate(adminUserBulkSchema, request.body);
+  const count = await updateBulkUserStatus(users, true, request);
+  response.json({ count });
+});
+
+router.post('/admin/users/bulk/deactivate', requireAdmin, async (request, response) => {
+  const { users } = validate(adminUserBulkSchema, request.body);
+  const count = await updateBulkUserStatus(users, false, request);
+  response.json({ count });
+});
+
+router.post('/admin/users/bulk/delete', requireAdmin, async (request, response) => {
+  const { users } = validate(adminUserBulkSchema, request.body);
+  const count = await transaction(async (client) => {
+    const groups = await lockBulkUsers(client, users);
+    if (groups.admin?.ids.includes(request.auth.userId)) {
+      throw new HttpError(409, 'You cannot delete your own administrator account.');
+    }
+    const initialAdminId = (await client.query(
+      'SELECT id FROM admins ORDER BY created_at, id LIMIT 1',
+    )).rows[0]?.id;
+    if (initialAdminId && groups.admin?.ids.includes(initialAdminId)) {
+      throw new HttpError(409, 'The initial administrator account cannot be deleted.');
+    }
+    for (const user of users) {
+      await writeAudit(client, request, 'user.deleted', user.role, user.id);
+    }
+    for (const role of ['admin', 'student']) {
+      const group = groups[role];
+      if (!group) continue;
+      const table = role === 'admin' ? 'admins' : 'students';
+      await client.query(`DELETE FROM ${table} WHERE id = ANY($1::uuid[])`, [group.ids]);
+    }
+    return users.length;
+  });
+  response.json({ count });
+});
+
 router.post('/admin/users', requireAdmin, async (request, response) => {
   const input = validate(managedUserCreateSchema, request.body);
   if (input.role === 'admin' && !await isInitialAdmin(routeDatabase(), request.auth.userId)) {
@@ -733,13 +834,13 @@ router.post('/admin/users', requireAdmin, async (request, response) => {
       if (input.role === 'admin') {
         const result = await client.query(
           `INSERT INTO admins
-             (id, username, password_hash, first_name, middle_name, last_name,
+             (id, username, password_hash, is_active, first_name, middle_name, last_name,
               spiritual_name, birth_year, email, phone_number, gender, year_level, department_id,
               region_id, zone_id, woreda_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
            RETURNING id, created_at, updated_at`,
           [
-            id, username, passwordHash, input.firstName, input.middleName,
+            id, username, passwordHash, input.isActive ?? true, input.firstName, input.middleName,
             input.lastName, input.spiritualName, input.birthYear, input.email ?? null, normalizePhone(input.phoneNumber),
             input.gender, input.yearLevel, input.departmentId, locations.regionId,
             locations.zoneId, locations.woredaId,
@@ -749,13 +850,13 @@ router.post('/admin/users', requireAdmin, async (request, response) => {
       } else {
         const result = await client.query(
           `INSERT INTO students
-             (id, username, password_hash, first_name, middle_name, last_name,
+             (id, username, password_hash, is_active, first_name, middle_name, last_name,
               spiritual_name, birth_year, email, phone_number, gender, year_level, registration_year_id,
               department_id, region_id, zone_id, woreda_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
            RETURNING id, created_at, updated_at`,
           [
-            id, username, passwordHash, input.firstName, input.middleName,
+            id, username, passwordHash, input.isActive ?? true, input.firstName, input.middleName,
             input.lastName, input.spiritualName, input.birthYear, identity.email, identity.phoneNumber, input.gender,
             input.yearLevel, input.registrationYearId, input.departmentId, locations.regionId,
             locations.zoneId, locations.woredaId,
@@ -773,7 +874,7 @@ router.post('/admin/users', requireAdmin, async (request, response) => {
           birth_year: input.birthYear,
           phone_number: identity.phoneNumber,
           email: identity.email,
-          is_active: true,
+          is_active: input.isActive ?? true,
           gender: input.gender,
           year_level: input.yearLevel,
           registration_year_id: input.registrationYearId,
@@ -868,6 +969,9 @@ router.patch('/admin/users/:role/:id/status', requireAdmin, async (request, resp
       [id],
     );
     if (!existing.rowCount) throw new HttpError(404, 'User account not found.');
+    if (role === 'admin' && !isActive && id === request.auth.userId) {
+      throw new HttpError(409, 'You cannot deactivate your own administrator account.');
+    }
     if (role === 'admin' && !isActive && await isInitialAdmin(client, id)) {
       throw new HttpError(409, 'The initial administrator account cannot be deactivated.');
     }
@@ -917,6 +1021,9 @@ router.delete('/admin/users/:role/:id', requireAdmin, async (request, response) 
     const table = role === 'admin' ? 'admins' : 'students';
     const existing = await client.query(`SELECT id FROM ${table} WHERE id = $1 FOR UPDATE`, [id]);
     if (!existing.rowCount) throw new HttpError(404, 'User account not found.');
+    if (role === 'admin' && id === request.auth.userId) {
+      throw new HttpError(409, 'You cannot delete your own administrator account.');
+    }
     if (role === 'admin' && await isInitialAdmin(client, id)) {
       throw new HttpError(409, 'The initial administrator account cannot be deleted.');
     }

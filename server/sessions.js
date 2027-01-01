@@ -79,25 +79,27 @@ export function sessionMiddleware(database) {
          WHERE s.token_hash = $1 AND s.expires_at > now()`,
         [tokenHash],
       );
-      if (result.rowCount) {
-        const row = result.rows[0];
-        const active = row.admin_id ? row.admin_is_active : row.student_is_active;
-        if (!active) {
-          await database.query('DELETE FROM app_sessions WHERE token_hash = $1', [tokenHash]);
-          clearSessionCookie(response);
-          return next();
-        }
-        request.auth = {
-          role: row.admin_id ? 'admin' : 'student',
-          userId: row.admin_id || row.student_id,
-          tokenHash: row.token_hash,
-        };
-        await database.query(
-          `UPDATE app_sessions SET last_seen_at = now()
-           WHERE token_hash = $1 AND last_seen_at < now() - interval '5 minutes'`,
-          [tokenHash],
-        );
+      if (!result.rowCount) {
+        clearSessionCookie(response);
+        return next();
       }
+      const row = result.rows[0];
+      const active = row.admin_id ? row.admin_is_active : row.student_is_active;
+      if (!active) {
+        await database.query('DELETE FROM app_sessions WHERE token_hash = $1', [tokenHash]);
+        clearSessionCookie(response);
+        return next();
+      }
+      request.auth = {
+        role: row.admin_id ? 'admin' : 'student',
+        userId: row.admin_id || row.student_id,
+        tokenHash: row.token_hash,
+      };
+      await database.query(
+        `UPDATE app_sessions SET last_seen_at = now()
+         WHERE token_hash = $1 AND last_seen_at < now() - interval '5 minutes'`,
+        [tokenHash],
+      );
       return next();
     } catch (error) {
       return next(error);

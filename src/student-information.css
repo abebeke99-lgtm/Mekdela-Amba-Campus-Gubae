@@ -16,6 +16,7 @@
 }
 
 .student-information-header > div { display: grid; min-width: 0; gap: 5px; }
+.student-information-avatar { width: 52px; height: 52px; flex: 0 0 auto; border: 1px solid #dbeafe; border-radius: 50%; object-fit: cover; }
 .student-information-header small { color: #2563eb; font-size: 10px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
 .student-information-header h2 { margin: 0; color: var(--primary, #3260A6); font-size: 19px; overflow-wrap: anywhere; }
 .student-information-header > div > span { color: #64748b; font-size: 12px; overflow-wrap: anywhere; }
@@ -79,6 +80,7 @@ html[data-theme='dark'] .student-information-section { border-color: #33465e; ba
 html[data-theme='dark'] .student-information-header h2,
 html[data-theme='dark'] .student-information-section h3,
 html[data-theme='dark'] .student-information-field strong { color: #d7e8ff; }
+html[data-theme='dark'] .student-information-avatar { border-color: #425570; }
 html[data-theme='dark'] .student-information-header > div > span,
 html[data-theme='dark'] .student-information-field span { color: #a7b5c8; }
 html[data-theme='dark'] .student-information-grid,

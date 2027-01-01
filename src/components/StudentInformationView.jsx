@@ -1,5 +1,6 @@
 import { UserRoundPen, X } from 'lucide-react';
 import { useTranslation } from '../i18n/TranslationProvider.jsx';
+import { api } from '../services/api.js';
 import '../student-information.css';
 
 function fullName(student) {
@@ -10,6 +11,12 @@ function fieldValue(student, key) {
   const value = student?.[key];
   if (value && typeof value === 'object') return value.name || student?.[`${key}Name`] || null;
   return student?.[`${key}Name`] || value || null;
+}
+
+function formatDate(value, locale) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString(locale);
 }
 
 function InformationField({ label, value, field, onAddMissing }) {
@@ -45,8 +52,9 @@ export default function StudentInformationView({
   onAddMissing,
   hideAccountIdentifiers = false,
 }) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const name = fullName(student);
+  const locale = language === 'am' ? 'am-ET' : 'en-US';
   const status = student.isActive === true
     ? t('Active')
     : student.isActive === false
@@ -63,6 +71,7 @@ export default function StudentInformationView({
   return (
     <section className="student-information-view" aria-label={t('Student Information')}>
       <header className="student-information-header">
+        {student.avatarUrl && <img className="student-information-avatar" src={api.assetUrl(student.avatarUrl)} alt={t('Profile image for {name}', { name: name || t('Student') })} />}
         <div>
           <small>{t('Student Information')}</small>
           <h2>{name || t('Not provided')}</h2>
@@ -85,6 +94,7 @@ export default function StudentInformationView({
         <InformationField label="Department" field="departmentId" value={fieldValue(student, 'department')} onAddMissing={onAddMissing} />
         <InformationField label="Year (E.C.)" value={student.registrationYear ?? '—'} />
         <InformationField label="Year Level" value={student.yearLevel ? t(student.yearLevel) : null} />
+        <InformationField label="Batch / Section" value={student.batchSection} />
       </InformationSection>
 
       <InformationSection title="Address Information">
@@ -106,6 +116,8 @@ export default function StudentInformationView({
           value={student.isActive === true ? t('Active') : student.isActive === false ? t('Inactive') : null}
         />
         <InformationField label="Registration Status" value={student.registrationStatus ? t(student.registrationStatus) : null} />
+        <InformationField label="Registration Date" value={formatDate(student.registrationDate || student.createdAt, locale)} />
+        <InformationField label="Last Updated" value={formatDate(student.updatedAt, locale)} />
       </InformationSection>
 
       {(onEdit || onClose) && (

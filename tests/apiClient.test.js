@@ -29,14 +29,40 @@ function jsonResponse(status, payload) {
 test('currentUser treats an authentication 401 as a signed-out session', async () => {
   const previousFetch = globalThis.fetch;
   let requests = 0;
-  globalThis.fetch = async () => {
+  let requestUrl;
+  globalThis.fetch = async (url) => {
+    requestUrl = String(url);
     requests += 1;
     return jsonResponse(401, { message: 'Sign in is required.' });
   };
 
   try {
     assert.deepEqual(await api.currentUser(), { user: null });
+    assert.equal(requestUrl, '/api/auth/me');
     assert.equal(requests, 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('user filters send academic year and bulk actions use the protected admin API', async () => {
+  const previousFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), options });
+    return jsonResponse(200, calls.length === 1 ? { items: [], total: 0 } : { count: 1 });
+  };
+  const account = { role: 'student', id: '4aee8dd5-11fa-4e16-a4dd-e682cfa79c40' };
+
+  try {
+    await api.users({ year: '2019' });
+    await api.bulkUserAction('deactivate', [account]);
+    assert.match(calls[0].url, /year=2019/);
+    assert.equal(calls[1].url, '/api/admin/users/bulk/deactivate');
+    assert.equal(calls[1].options.method, 'POST');
+    assert.deepEqual(JSON.parse(calls[1].options.body), { users: [account] });
+    assert.equal(calls[1].options.credentials, 'include');
+    await assert.rejects(api.bulkUserAction('restore', [account]), TypeError);
   } finally {
     globalThis.fetch = previousFetch;
   }

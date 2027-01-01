@@ -152,6 +152,8 @@ export function studentRecord(row) {
     departmentId: row.department_id,
     department: row.department_id ? { id: row.department_id, name: row.department_name } : null,
     departmentName: row.department_name,
+    batchSectionId: row.batch_section_id,
+    batchSection: row.batch_section_name,
     regionId: row.region_id,
     region: { id: row.region_id, name: row.region_name },
     regionName: row.region_name,
@@ -197,6 +199,7 @@ export async function findStudent(database, studentId) {
             s.phone_number, ${emailColumn} AS email, s.is_active,
             s.gender, s.year_level, s.registration_year_id,
             y.year AS registration_year,
+            s.batch_section_id, bs.name AS batch_section_name,
             s.department_id, d.name AS department_name,
             s.region_id, r.name AS region_name,
             s.zone_id, z.name AS zone_name,
@@ -205,6 +208,7 @@ export async function findStudent(database, studentId) {
      FROM students s
      LEFT JOIN departments d ON d.id = s.department_id
      LEFT JOIN years y ON y.id = s.registration_year_id
+     LEFT JOIN batch_sections bs ON bs.id = s.batch_section_id
      JOIN regions r ON r.id = s.region_id
      JOIN zones z ON z.id = s.zone_id
      JOIN woredas w ON w.id = s.woreda_id
@@ -219,6 +223,7 @@ export async function findAdmin(database, adminId) {
     `SELECT a.id, a.username, a.first_name, a.middle_name, a.last_name,
             a.spiritual_name, a.birth_year,
             a.phone_number, a.email, a.gender, a.is_active, a.created_at, a.updated_at,
+            a.avatar_url, a.batch_section_id, bs.name AS batch_section_name,
             a.department_id, d.name AS department_name,
             a.year_level,
             a.region_id, r.name AS region_name,
@@ -226,6 +231,7 @@ export async function findAdmin(database, adminId) {
             a.woreda_id, w.name AS woreda_name
      FROM admins a
      LEFT JOIN departments d ON d.id = a.department_id
+     LEFT JOIN batch_sections bs ON bs.id = a.batch_section_id
      LEFT JOIN regions r ON r.id = a.region_id
      LEFT JOIN zones z ON z.id = a.zone_id
      LEFT JOIN woredas w ON w.id = a.woreda_id
@@ -249,6 +255,9 @@ export async function findAdmin(database, adminId) {
     departmentId: row.department_id,
     department: row.department_id ? { id: row.department_id, name: row.department_name } : null,
     departmentName: row.department_name,
+    batchSectionId: row.batch_section_id,
+    batchSection: row.batch_section_name,
+    avatarUrl: row.avatar_url || null,
     regionId: row.region_id,
     region: row.region_id ? { id: row.region_id, name: row.region_name } : null,
     regionName: row.region_name,

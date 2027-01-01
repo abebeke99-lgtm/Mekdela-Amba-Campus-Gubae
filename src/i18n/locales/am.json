@@ -516,6 +516,7 @@
   "Unable to delete this account.": "ይህን መለያ መሰረዝ አልተቻለም።",
   "Unable to load users.": "ተጠቃሚዎችን መጫን አልተቻለም።",
   "Wait for the current account action to finish.": "የአሁኑ የመለያ ተግባር እስኪጠናቀቅ ይጠብቁ።",
+  "This account is protected from bulk actions.": "ይህ መለያ በጅምላ እርምጃዎች ላይ ከለላ አለው።",
   "The initial administrator cannot be deactivated.": "ዋናው አስተዳዳሪ ሊቦዝን አይችልም።",
   "The initial administrator cannot be deleted.": "ዋናው አስተዳዳሪ ሊሰረዝ አይችልም።",
   "Deactivate this account.": "ይህን መለያ ያቦዝኑ።",

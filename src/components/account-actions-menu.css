@@ -1,0 +1,13 @@
+.account-actions-menu { display: inline-flex; }
+.account-actions-dropdown { position: fixed; z-index: 120; display: grid; min-width: 180px; padding: 5px; border: 1px solid #dce5ef; border-radius: 9px; background: #fff; box-shadow: 0 12px 30px rgb(15 35 65 / 18%); }
+.account-actions-dropdown button { display: flex; min-height: 38px; align-items: center; gap: 8px; padding: 6px 9px; border: 0; border-radius: 6px; color: #334155; background: transparent; text-align: left; font: inherit; cursor: pointer; }
+.account-actions-dropdown button:hover:not(:disabled) { background: #f1f6fc; }
+.account-actions-dropdown button:disabled { cursor: not-allowed; opacity: .45; }
+.account-actions-dropdown button.activate svg { color: #16a34a; }
+.account-actions-dropdown button.deactivate svg { color: #f97316; }
+.account-actions-dropdown button.delete { color: #b42318; }
+.account-actions-dropdown button.delete svg { color: #dc2626; }
+html[data-theme='dark'] .account-actions-dropdown { border-color: #425570; background: #1b2b40; }
+html[data-theme='dark'] .account-actions-dropdown button { color: #d8e2ef; }
+html[data-theme='dark'] .account-actions-dropdown button:hover:not(:disabled) { background: #263d59; }
+html[data-theme='dark'] .account-actions-dropdown button.delete { color: #ffb8bd; }

@@ -7,7 +7,7 @@ const SERVER_STARTING_MESSAGE = 'Server is starting, please wait a moment...';
 const SERVER_OFFLINE_MESSAGE = 'Unable to reach the backend API. Check that it is running and that the frontend API URL is correct.';
 
 const configuredApiUrl = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL;
-const API_ORIGIN = configuredApiUrl
+const API_ORIGIN = !import.meta.env.DEV && configuredApiUrl
   ? configuredApiUrl.replace(/\/api\/?$/, '').replace(/\/$/, '')
   : '';
 
@@ -463,7 +463,7 @@ export const api = {
     });
   },
 
-  async users({ page = 1, pageSize = 10, search = '', role = '', status = '', departmentId = '', gender = '', sortBy = 'registrationDate', sortOrder = 'desc', signal } = {}) {
+  async users({ page = 1, pageSize = 10, search = '', role = '', status = '', departmentId = '', gender = '', year = '', sortBy = 'registrationDate', sortOrder = 'desc', signal } = {}) {
     const query = new URLSearchParams({
       page: String(page),
       pageSize: String(pageSize),
@@ -475,6 +475,7 @@ export const api = {
     if (status) query.set('status', status);
     if (departmentId) query.set('departmentId', departmentId);
     if (gender) query.set('gender', gender);
+    if (year) query.set('year', year);
     const payload = await request(`/api/admin/users?${query}`, { signal });
     const items = getCollection(payload, 'items');
     const total = payload?.total ?? payload?.data?.total;
@@ -518,6 +519,16 @@ export const api = {
 
   async deleteUser(role, id) {
     return request(`/api/admin/users/${encodeURIComponent(role)}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  async bulkUserAction(action, users) {
+    if (!['activate', 'deactivate', 'delete'].includes(action)) {
+      throw new TypeError('Unsupported bulk user action.');
+    }
+    return request(`/api/admin/users/bulk/${action}`, {
+      method: 'POST',
+      body: JSON.stringify({ users }),
+    });
   },
 
   async regions(signal) {

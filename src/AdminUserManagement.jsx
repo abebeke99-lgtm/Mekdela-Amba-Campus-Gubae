@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   Eye,
   GraduationCap,
+  Pause,
   Pencil,
   Plus,
   RotateCcw,
@@ -15,6 +17,7 @@ import {
 } from 'lucide-react';
 import PasswordField from './components/PasswordField.jsx';
 import StudentInformationView from './components/StudentInformationView.jsx';
+import AccountActionsMenu from './components/AccountActionsMenu.jsx';
 import { api } from './services/api.js';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import { passwordLengthError } from './utils/passwordValidation.js';
@@ -64,6 +67,8 @@ function SortHeader({ column, label, sortBy, sortOrder, onSort }) {
 
 export default function AdminUserManagement({
   departments,
+  years = [],
+  currentAdminId,
   refreshKey,
   onAddStudent,
   onEditUser,
@@ -79,6 +84,7 @@ export default function AdminUserManagement({
   const [status, setStatus] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [gender, setGender] = useState('');
+  const [year, setYear] = useState('');
   const [sortBy, setSortBy] = useState('registrationDate');
   const [sortOrder, setSortOrder] = useState('desc');
   const [retryKey, setRetryKey] = useState(0);
@@ -94,6 +100,11 @@ export default function AdminUserManagement({
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [dialogError, setDialogError] = useState('');
+  const [selectedUsers, setSelectedUsers] = useState(() => new Map());
+  const [confirmation, setConfirmation] = useState(null);
+  const selectableUsers = users.filter((user) => (
+    !user.isProtected && !(user.role === 'admin' && user.id === currentAdminId)
+  ));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -110,6 +121,7 @@ export default function AdminUserManagement({
           status,
           departmentId,
           gender,
+          year,
           sortBy,
           sortOrder,
           signal: controller.signal,
@@ -132,10 +144,34 @@ export default function AdminUserManagement({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [page, search, role, status, departmentId, gender, sortBy, sortOrder, refreshKey, retryKey]);
+  }, [page, search, role, status, departmentId, gender, year, sortBy, sortOrder, refreshKey, retryKey]);
 
   function updateFilter(setter, value) {
     setter(value);
+    setPage(1);
+    setNotice(null);
+  }
+
+  function selectPageUsers(checked) {
+    setSelectedUsers((current) => {
+      const next = new Map(current);
+      for (const user of users) {
+        if (user.isProtected || (user.role === 'admin' && user.id === currentAdminId)) continue;
+        const userKey = `${user.role}:${user.id}`;
+        if (checked) next.set(userKey, user);
+        else next.delete(userKey);
+      }
+      return next;
+    });
+  }
+
+  function clearFilters() {
+    setSearch('');
+    setRole('');
+    setStatus('');
+    setDepartmentId('');
+    setGender('');
+    setYear('');
     setPage(1);
     setNotice(null);
   }
@@ -183,13 +219,23 @@ export default function AdminUserManagement({
     }
   }
 
-  async function toggleUser(user) {
+  function toggleUser(user) {
     if (pendingActionRef.current) return;
     const nextActive = !user.isActive;
     if (user.isProtected && !nextActive) return;
     const verb = nextActive ? 'activate' : 'deactivate';
+    setConfirmation({
+      title: nextActive ? 'Activate account?' : 'Deactivate account?',
+      message: 'Are you sure you want to {action} {name}’s account?',
+      values: { action: t(verb), name: userDisplayName(user) },
+      run: () => changeUserStatus(user, nextActive),
+    });
+  }
+
+  async function changeUserStatus(user, nextActive) {
+    if (pendingActionRef.current) return;
     const displayName = userDisplayName(user);
-    if (!window.confirm(t('Are you sure you want to {action} {name}’s account?', { action: t(verb), name: displayName }))) return;
+    const verb = nextActive ? 'activate' : 'deactivate';
     const key = `${user.role}:${user.id}`;
     if (!beginAction(key)) return;
     setNotice(null);
@@ -225,7 +271,16 @@ export default function AdminUserManagement({
       setDialogError('The passwords do not match.');
       return;
     }
-    if (!window.confirm(t('Reset the password for {name}? Their active sessions will be signed out.', { name: userDisplayName(passwordUser) }))) return;
+    setConfirmation({
+      title: 'Reset password?',
+      message: 'Reset the password for {name}? Their active sessions will be signed out.',
+      values: { name: userDisplayName(passwordUser) },
+      run: () => performPasswordReset(),
+    });
+  }
+
+  async function performPasswordReset() {
+    if (!passwordUser || pendingActionRef.current) return;
     const key = `${passwordUser.role}:${passwordUser.id}`;
     if (!beginAction(key)) return;
     setDialogError('');
@@ -247,14 +302,28 @@ export default function AdminUserManagement({
   async function deleteUser(user) {
     if (pendingActionRef.current) return;
     if (user.isProtected) return;
-    const displayName = userDisplayName(user);
-    if (!window.confirm(t('Delete {name}’s account and student record? This cannot be undone.', { name: displayName }))) return;
+    setConfirmation({
+      title: 'Delete account?',
+      message: 'Delete {name}’s account and student record? This cannot be undone.',
+      values: { name: userDisplayName(user) },
+      danger: true,
+      run: () => performDeleteUser(user),
+    });
+  }
+
+  async function performDeleteUser(user) {
+    if (pendingActionRef.current) return;
     const key = `${user.role}:${user.id}`;
     if (!beginAction(key)) return;
     setNotice(null);
     setError('');
     try {
       await api.deleteUser(user.role, user.id);
+      setSelectedUsers((current) => {
+        const next = new Map(current);
+        next.delete(`${user.role}:${user.id}`);
+        return next;
+      });
       if (users.length === 1 && page > 1) setPage((value) => value - 1);
       setNotice({ type: 'success', text: 'User account deleted.' });
       onDataChanged();
@@ -264,6 +333,47 @@ export default function AdminUserManagement({
     } finally {
       finishAction(key);
     }
+  }
+
+  function runBulkAction(action) {
+    if (!selectedUsers.size || pendingActionRef.current) return;
+    const selected = [...selectedUsers.values()];
+    const messages = {
+      activate: { title: 'Activate selected users?', message: 'Activate {count} selected accounts?' },
+      deactivate: { title: 'Deactivate selected users?', message: 'Deactivate {count} selected accounts?' },
+      delete: { title: 'Delete selected users?', message: 'Delete {count} selected accounts? This cannot be undone.', danger: true },
+    };
+    const prompt = messages[action];
+    setConfirmation({
+      ...prompt,
+      values: { count: selected.length },
+      run: () => performBulkAction(action, selected),
+    });
+  }
+
+  async function performBulkAction(action, selected) {
+    const key = `bulk:${action}`;
+    if (!beginAction(key)) return;
+    setNotice(null);
+    setError('');
+    try {
+      const result = await api.bulkUserAction(action, selected.map(({ role: userRole, id }) => ({ role: userRole, id })));
+      setSelectedUsers(new Map());
+      if (action === 'delete') setPage((value) => Math.max(1, Math.min(value, Math.ceil(Math.max(0, total - result.count) / PAGE_SIZE) || 1)));
+      setNotice({ type: 'success', text: '{count} user accounts {action}.', values: { count: result.count, action: action === 'delete' ? 'deleted' : `${action}d` } });
+      onDataChanged();
+      setRetryKey((value) => value + 1);
+    } catch (requestError) {
+      setNotice({ type: 'error', text: requestError?.message || 'Unable to update the selected accounts.' });
+    } finally {
+      finishAction(key);
+    }
+  }
+
+  async function confirmAction() {
+    const action = confirmation;
+    setConfirmation(null);
+    if (action?.run) await action.run();
   }
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -276,6 +386,10 @@ export default function AdminUserManagement({
   return (
     <div className="admin-page-content admin-users-page">
       <section className="admin-page-intro admin-users-page-actions">
+        <div className="admin-users-title">
+          <span><Users size={22} /></span>
+          <div><h1>{t('User Management')}</h1><p>{t('Manage System Users Efficiently')}</p></div>
+        </div>
         <button className="admin-primary admin-users-add" type="button" onClick={onAddStudent}>
           <Plus size={16} /> {t('Add User')}
         </button>
@@ -301,7 +415,33 @@ export default function AdminUserManagement({
           <label><span>{t('Status')}</span><select value={status} onChange={(event) => updateFilter(setStatus, event.target.value)}><option value="">{t('All statuses')}</option><option value="active">{t('Active')}</option><option value="inactive">{t('Inactive')}</option></select></label>
           <label><span>{t('Department')}</span><select value={departmentId} onChange={(event) => updateFilter(setDepartmentId, event.target.value)}><option value="">{t('All departments')}</option>{departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
           <label><span>{t('Gender')}</span><select value={gender} onChange={(event) => updateFilter(setGender, event.target.value)}><option value="">{t('All Genders')}</option><option value="M">{t('Male')}</option><option value="F">{t('Female')}</option></select></label>
+          <label><span>{t('Year (E.C.)')}</span><select value={year} onChange={(event) => updateFilter(setYear, event.target.value)}><option value="">{t('All Years')}</option>{years.map((item) => <option key={item.id} value={String(item.year)}>{item.year}</option>)}</select></label>
+          <button className="admin-secondary admin-users-clear" type="button" onClick={clearFilters}>{t('Clear Filters')}</button>
         </div>
+
+        <div className="admin-users-mobile-controls">
+          <label className="admin-users-mobile-select-all"><input type="checkbox" aria-label={t('Select all users on this page')} checked={selectableUsers.length > 0 && selectableUsers.every((user) => selectedUsers.has(`${user.role}:${user.id}`))} disabled={selectableUsers.length === 0} onChange={(event) => selectPageUsers(event.target.checked)} />{t('Select all on this page')}</label>
+          <label className="admin-users-mobile-sort">
+            <span>{t('Sort by')}</span>
+            <select
+              value={SORTABLE_COLUMNS.find(([column, , apiColumn = column]) => (apiColumn || column) === sortBy)?.[0] || SORTABLE_COLUMNS[0][0]}
+              onChange={(event) => sort(event.target.value)}
+            >
+              {SORTABLE_COLUMNS.map(([column, label]) => <option key={column} value={column}>{t(label)}</option>)}
+            </select>
+            <button type="button" onClick={() => sort(SORTABLE_COLUMNS.find(([column, , apiColumn = column]) => (apiColumn || column) === sortBy)?.[0] || SORTABLE_COLUMNS[0][0])}>
+              {t(sortOrder === 'asc' ? 'Ascending' : 'Descending')}
+            </button>
+          </label>
+        </div>
+
+        {selectedUsers.size > 0 && <div className="admin-users-bulk-toolbar" role="region" aria-label={t('Bulk user actions')}>
+          <strong>{t('{count} selected', { count: selectedUsers.size })}</strong>
+          <div>
+            <button type="button" className="admin-users-bulk-activate" disabled={Boolean(pendingAction)} onClick={() => runBulkAction('activate')}><Check size={16} />{t('Activate Selected')}</button>
+            <button type="button" className="admin-users-bulk-deactivate" disabled={Boolean(pendingAction)} onClick={() => runBulkAction('deactivate')}><Pause size={16} />{t('Deactivate Selected')}</button>
+          </div>
+        </div>}
 
         {error && <div className="admin-users-error" role="alert"><span>{t(error)}</span><button className="admin-secondary" type="button" onClick={() => setRetryKey((value) => value + 1)}><RotateCcw size={14} /> {t('Retry')}</button></div>}
 
@@ -309,48 +449,50 @@ export default function AdminUserManagement({
           <table className="admin-users-table">
             <thead>
               <tr>
+                <th><input type="checkbox" aria-label={t('Select all users on this page')} checked={selectableUsers.length > 0 && selectableUsers.every((user) => selectedUsers.has(`${user.role}:${user.id}`))} disabled={selectableUsers.length === 0} onChange={(event) => selectPageUsers(event.target.checked)} /></th>
+                <th>{t('No.')}</th>
                 {SORTABLE_COLUMNS.map(([column, label, apiColumn = column]) => <SortHeader key={column} column={column} label={label} sortBy={sortBy === apiColumn ? column : sortBy} sortOrder={sortOrder} onSort={sort} />)}
                 <th>{t('Actions')}</th>
               </tr>
             </thead>
             <tbody>
-              {loading && users.length === 0 && <tr><td colSpan="9" className="admin-users-message"><span className="admin-spinner small" />{t('Loading users…')}</td></tr>}
-              {!loading && !error && users.length === 0 && <tr><td colSpan="9" className="admin-users-empty"><Users size={22} /><strong>{t('No users found')}</strong><span>{t('Try changing the search or filters.')}</span></td></tr>}
-              {users.map((user) => {
+              {loading && users.length === 0 && <tr><td colSpan="10" className="admin-users-message"><span className="admin-spinner small" />{t('Loading users…')}</td></tr>}
+              {!loading && !error && users.length === 0 && <tr><td colSpan="10" className="admin-users-empty"><Users size={22} /><strong>{t('No users found')}</strong><span>{t('Try changing the search or filters.')}</span></td></tr>}
+              {users.map((user, index) => {
                 const key = `${user.role}:${user.id}`;
                 const busy = Boolean(pendingAction);
-                const isProtected = Boolean(user.isProtected);
+                const cannotSelect = user.isProtected || (user.role === 'admin' && user.id === currentAdminId);
                 const displayName = userDisplayName(user);
                 const waitingTitle = 'Wait for the current account action to finish.';
-                const statusDisabled = isProtected && user.isActive;
-                const statusTitle = busy
-                  ? waitingTitle
-                  : statusDisabled
-                    ? 'The initial administrator cannot be deactivated.'
-                    : `${user.isActive ? 'Deactivate' : 'Activate'} this account.`;
-                const deleteTitle = busy
-                  ? waitingTitle
-                  : isProtected
-                    ? 'The initial administrator cannot be deleted.'
-                    : 'Delete this account.';
                 const viewDescription = user.role === 'student' ? 'View student information.' : 'View administrator details.';
                 const editDescription = user.role === 'student' ? 'Edit this student record.' : 'Edit this administrator profile.';
                 return (
-                  <tr key={key}>
-                    <td><UserValue value={[user.firstName, user.lastName].filter(Boolean).join(' ') || null} /></td>
-                    <td><UserValue value={user.phoneNumber} /></td>
-                    <td><UserValue value={t(genderLabel(user.gender))} /></td>
-                    <td><UserValue value={user.department} /></td>
-                    <td><span className={`admin-user-role ${user.role}`}>{t(user.role === 'admin' ? 'Admin' : 'Student')}</span></td>
-                    <td><span className={`admin-user-status ${user.isActive ? 'active' : 'inactive'}`}>{t(user.isActive ? 'Active' : 'Inactive')}</span></td>
-                    <td>{formatDate(user.registrationDate, language === 'am' ? 'am-ET' : 'en-US')}</td>
-                    <td><div className="admin-user-actions">
-                      <button type="button" aria-label={t('View {type} for {name}', { type: t(user.role === 'student' ? 'student information' : 'administrator details'), name: displayName })} title={t(busy ? waitingTitle : viewDescription)} disabled={busy} onClick={() => viewUser(user)}><Eye strokeWidth={2.6} /></button>
+                  <tr key={key} className="admin-users-data-row">
+                    <td data-label={t('Select')}><input type="checkbox" aria-label={t('Select {name}', { name: displayName })} title={cannotSelect ? t('This account is protected from bulk actions.') : undefined} disabled={cannotSelect} checked={selectedUsers.has(key)} onChange={(event) => setSelectedUsers((current) => {
+                      const next = new Map(current);
+                      if (event.target.checked) next.set(key, user);
+                      else next.delete(key);
+                      return next;
+                    })} /></td>
+                    <td data-label={t('No.')}>{displayStart + index}</td>
+                    <td data-label={t('Full Name')} title={displayName}><UserValue value={[user.firstName, user.middleName, user.lastName].filter(Boolean).join(' ') || user.username || null} /></td>
+                    <td data-label={t('Phone Number')}><UserValue value={user.phoneNumber} /></td>
+                    <td data-label={t('Gender')}><UserValue value={t(genderLabel(user.gender))} /></td>
+                    <td data-label={t('Department')} title={user.department || ''}><UserValue value={user.department} /></td>
+                    <td data-label={t('Role')}><span className={`admin-user-role ${user.role}`}>{t(user.role === 'admin' ? 'Admin' : 'Student')}</span></td>
+                    <td data-label={t('Status')}><span className={`admin-user-status ${user.isActive ? 'active' : 'inactive'}`}>{t(user.isActive ? 'Active' : 'Inactive')}</span></td>
+                    <td data-label={t('Registration Date')}>{formatDate(user.registrationDate, language === 'am' ? 'am-ET' : 'en-US')}</td>
+                    <td data-label={t('Actions')}><div className="admin-user-actions">
+                      <button type="button" className="view-button" aria-label={t('View {type} for {name}', { type: t(user.role === 'student' ? 'student information' : 'administrator details'), name: displayName })} title={t(busy ? waitingTitle : viewDescription)} disabled={busy} onClick={() => viewUser(user)}><Eye size={17} strokeWidth={2.8} /><span>{t('View')}</span></button>
                       <button type="button" aria-label={t('Edit {type} for {name}', { type: t(user.role === 'student' ? 'student record' : 'administrator profile'), name: displayName })} title={t(busy ? waitingTitle : editDescription)} disabled={busy} onClick={() => onEditUser(user)}><Pencil strokeWidth={2.6} /></button>
-                      <button type="button" aria-label={t('{action} account for {name}', { action: t(user.isActive ? 'Deactivate' : 'Activate'), name: displayName })} title={t(statusTitle)} disabled={busy || statusDisabled} onClick={() => toggleUser(user)}>{user.isActive ? <UserX strokeWidth={2.6} /> : <UserCheck strokeWidth={2.6} />}</button>
                       <button type="button" aria-label={t('Reset password for {name}', { name: displayName })} title={t(busy ? waitingTitle : 'Reset this account password.')} disabled={busy} onClick={() => openPasswordReset(user)}><RotateCcw strokeWidth={2.6} /></button>
-                      <span className="admin-user-delete-separator" aria-hidden="true" />
-                      <button type="button" className="delete" aria-label={t('Delete account for {name}', { name: displayName })} title={t(deleteTitle)} disabled={busy || isProtected} onClick={() => deleteUser(user)}><X strokeWidth={2.8} /></button>
+                      <AccountActionsMenu
+                        account={{ ...user, name: displayName }}
+                        disabled={busy}
+                        onActivate={() => toggleUser(user)}
+                        onDeactivate={() => toggleUser(user)}
+                        onDelete={() => deleteUser(user)}
+                      />
                     </div></td>
                   </tr>
                 );
@@ -382,6 +524,11 @@ export default function AdminUserManagement({
           <div className="admin-modal-actions"><button className="admin-secondary" type="button" onClick={() => setPasswordUser(null)} disabled={Boolean(pendingAction)}>{t('Cancel')}</button><button className="admin-primary" type="submit" disabled={Boolean(pendingAction)}>{pendingAction ? t('Resetting…') : t('Reset Password')}</button></div>
         </form>
       </section></div>}
+      {confirmation && <div className="admin-modal-backdrop admin-users-confirm-backdrop"><section className="admin-modal admin-users-confirm" role="alertdialog" aria-modal="true" aria-labelledby="admin-users-confirm-title" aria-describedby="admin-users-confirm-message">
+        <header><div><small>{t('CONFIRM ACCOUNT ACTION')}</small><h2 id="admin-users-confirm-title">{t(confirmation.title)}</h2></div><button className="admin-close" type="button" aria-label={t('Cancel')} onClick={() => setConfirmation(null)}><X size={19} /></button></header>
+        <p id="admin-users-confirm-message">{t(confirmation.message, confirmation.values)}</p>
+        <div className="admin-modal-actions"><button className="admin-secondary" type="button" onClick={() => setConfirmation(null)}>{t('Cancel')}</button><button className={confirmation.danger ? 'admin-users-confirm-danger' : 'admin-primary'} type="button" onClick={confirmAction}>{t('Confirm')}</button></div>
+      </section></div>}
     </div>
   );
 }
@@ -403,6 +550,12 @@ function UserDetailsModal({ user, onClose, onEditUser }) {
       />
     ) : <div className="admin-detail-grid">
       <>
+        <div className="admin-user-image-detail">
+          <span>{t('Profile Image')}</span>
+          {user.avatarUrl
+            ? <img src={api.assetUrl(user.avatarUrl)} alt={t('Profile image for {name}', { name: userDisplayName(user) })} />
+            : <strong>{t('Not provided')}</strong>}
+        </div>
         <Detail label="Role" value={t('Admin')} />
         <Detail label="First Name" value={user.firstName} />
         <Detail label="Middle Name" value={user.middleName} />
@@ -412,12 +565,15 @@ function UserDetailsModal({ user, onClose, onEditUser }) {
         <Detail label="Mobile Number" value={user.phoneNumber} />
         <Detail label="Email" value={user.email} />
         <Detail label="Department" value={user.department?.name || user.departmentName} />
+        <Detail label="Academic Year (E.C.)" value={user.registrationYear} />
         <Detail label="Year Level" value={t(user.yearLevel || '')} />
+        <Detail label="Batch / Section" value={user.batchSection} />
         <Detail label="Region" value={user.region?.name || user.regionName} />
         <Detail label="Zone" value={user.zone?.name || user.zoneName} />
         <Detail label="Woreda" value={user.woreda?.name || user.woredaName} />
         <Detail label="Account Status" value={t(user.isActive ? 'Active' : 'Inactive')} />
         <Detail label="Registration Date" value={formatDate(user.registrationDate, language === 'am' ? 'am-ET' : 'en-US')} />
+        <Detail label="Last Updated" value={formatDate(user.updatedAt, language === 'am' ? 'am-ET' : 'en-US')} />
         {user.isProtected && <Detail label="Account Protection" value={t('Initial Admin — protected')} />}
       </>
     </div>}

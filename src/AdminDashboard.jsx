@@ -22,7 +22,6 @@ import {
   Search,
   Settings,
   ShieldCheck,
-  Trash2,
   UserPlus,
   Users,
   XCircle,
@@ -34,6 +33,8 @@ import AdminSettings from './AdminSettings.jsx';
 import AdminContactMessages from './AdminContactMessages.jsx';
 import PasswordField from './components/PasswordField.jsx';
 import StudentInformationView from './components/StudentInformationView.jsx';
+import AccountActionsMenu from './components/AccountActionsMenu.jsx';
+import DatePicker from './components/DatePicker.jsx';
 import FooterCredit from './components/FooterCredit.jsx';
 import { useTranslation } from './i18n/TranslationProvider.jsx';
 import { notifyDepartmentsUpdated } from './services/departmentEvents.js';
@@ -63,7 +64,7 @@ const STUDENT_TABLE_COLUMNS = [
   ['Zone', 'zone'],
   ['Woreda', 'woreda'],
 ];
-const STUDENT_TABLE_WIDTHS = [48, 86, 86, 86, 150, 85, 125, 95, 70, 115, 85, 85, 85, 85, 85, 140];
+const STUDENT_TABLE_WIDTHS = [4, 5, 4, 5, 5, 5, 8, 7, 5, 8, 5, 6, 6, 5, 5, 17];
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: LayoutDashboard },
   { label: 'Department Management', icon: Building2 },
@@ -100,13 +101,13 @@ function adminInitials(user) {
   return adminName(user).split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 }
 
-function StudentTableCell({ value }) {
+function StudentTableCell({ value, label }) {
   const { t } = useTranslation();
   const displayValue = value == null || value === '' ? t('Not provided') : String(value);
-  return <td title={displayValue}>{displayValue}</td>;
+  return <td data-label={t(label)} title={displayValue}>{displayValue}</td>;
 }
 
-function validateStudentFields(values, includeCreateFields = false) {
+function validateStudentFields(values, includeCreateFields = false, createRole = 'student') {
   const firstName = String(values.firstName || '').trim();
   const middleName = String(values.middleName || '').trim();
   const lastName = String(values.lastName || '').trim();
@@ -119,7 +120,7 @@ function validateStudentFields(values, includeCreateFields = false) {
   if (!namePattern.test(firstName)) errors.firstName = firstName ? 'Enter a valid first name.' : 'First name is required.';
   if (!namePattern.test(middleName)) errors.middleName = middleName ? 'Enter a valid middle name.' : 'Middle name is required.';
   if (!namePattern.test(lastName)) errors.lastName = lastName ? 'Enter a valid last name.' : 'Last name is required.';
-  if (includeCreateFields) {
+  if (includeCreateFields && createRole === 'student') {
     if (!spiritualName) errors.spiritualName = 'Spiritual name is required.';
     else if (Array.from(spiritualName).length < 2 || Array.from(spiritualName).length > 100) errors.spiritualName = 'Spiritual name must be 2-100 characters.';
     else if (!/^[\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]+$/u.test(spiritualName)) errors.spiritualName = 'Spiritual name must use Amharic (Ethiopic) or English letters.';
@@ -134,7 +135,7 @@ function validateStudentFields(values, includeCreateFields = false) {
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Enter a valid email address.';
   if (!/^0[79][0-9]{8}$/.test(phoneNumber)) errors.phoneNumber = 'Enter 10 digits starting with 09 or 07.';
   if (!String(values.departmentId || '').trim()) errors.departmentId = 'Select a department.';
-  if (includeCreateFields && !String(values.registrationYearId || '').trim()) errors.registrationYearId = 'Select a year.';
+  if (includeCreateFields && createRole === 'student' && !String(values.registrationYearId || '').trim()) errors.registrationYearId = 'Select a year.';
   if (!YEAR_LEVELS.includes(values.yearLevel)) errors.yearLevel = 'Select a year level.';
   for (const [field, label] of [
     ['regionName', 'Region'],
@@ -197,7 +198,9 @@ export default function AdminDashboard() {
   const [yearRefreshKey, setYearRefreshKey] = useState(0);
   const [savingStudent, setSavingStudent] = useState(false);
   const [deletingStudentId, setDeletingStudentId] = useState(null);
+  const [updatingStudentStatusId, setUpdatingStudentStatusId] = useState(null);
   const deletingStudentRef = useRef(false);
+  const studentStatusActionRef = useRef(false);
   const studentViewRequestRef = useRef(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [exporting, setExporting] = useState('');
@@ -414,8 +417,6 @@ export default function AdminDashboard() {
     || (activePage === 'Dashboard' && notice.text === analyticsError)
     || (activePage === 'Department Management' && notice.text === departmentManagementError)
   );
-  const today = new Intl.DateTimeFormat(language === 'am' ? 'am-ET' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date());
-
   async function logout() {
     if (loggingOut) return;
     setLoggingOut(true);
@@ -534,35 +535,45 @@ export default function AdminDashboard() {
     }
   }
 
-  async function createStudent(values) {
+  async function createStudent(values, role = 'student') {
     if (savingStudent) return;
-    const message = validateStudent(values, true);
-    if (message) {
-      setNotice({ type: 'error', text: message });
+    const errors = validateStudentFields(values, true, role);
+    if (Object.keys(errors).length) {
+      setNotice({ type: 'error', text: Object.values(errors)[0] });
+      return;
+    }
+    if (!departments.some((item) => String(item.id) === values.departmentId)) {
+      setNotice({ type: 'error', text: 'Choose a valid department.' });
+      return;
+    }
+    if (role === 'student' && !years.some((item) => String(item.id) === values.registrationYearId && item.isActive)) {
+      setNotice({ type: 'error', text: 'Choose a valid active year.' });
       return;
     }
     setSavingStudent(true);
     try {
-      await api.createUser({
-        role: 'student',
+      const newUser = {
+        role,
         firstName: values.firstName.trim(),
         middleName: values.middleName.trim(),
         lastName: values.lastName.trim(),
-        spiritualName: values.spiritualName.trim(),
-        birthYear: Number(values.birthYear),
+        spiritualName: values.spiritualName.trim() || null,
+        birthYear: values.birthYear === '' ? null : Number(values.birthYear),
         email: values.email.trim() || null,
         phoneNumber: values.phoneNumber.trim(),
         departmentId: values.departmentId,
-        registrationYearId: values.registrationYearId,
         gender: values.gender,
         yearLevel: values.yearLevel,
         regionName: values.regionName.trim(),
         zoneName: values.zoneName.trim(),
         woredaName: values.woredaName.trim(),
         password: values.password,
-      });
+        isActive: values.isActive,
+      };
+      if (role === 'student') newUser.registrationYearId = values.registrationYearId;
+      await api.createUser(newUser);
       setModal(null);
-      setNotice({ type: 'success', text: 'Student account created.' });
+      setNotice({ type: 'success', text: role === 'admin' ? 'Administrator account created.' : 'Student account created.' });
       setRefreshKey((key) => key + 1);
     } catch (error) {
       if (error.status === 401) reportError(error);
@@ -573,7 +584,7 @@ export default function AdminDashboard() {
   }
 
   async function deleteStudent(student) {
-    if (deletingStudentRef.current) return;
+    if (deletingStudentRef.current || studentStatusActionRef.current) return;
     if (!window.confirm(t('Delete {name}’s student record? This cannot be undone.', { name: `${student.firstName} ${student.lastName}`.trim() }))) return;
     deletingStudentRef.current = true;
     setDeletingStudentId(student.id);
@@ -587,6 +598,26 @@ export default function AdminDashboard() {
     } finally {
       deletingStudentRef.current = false;
       setDeletingStudentId(null);
+    }
+  }
+
+  async function updateStudentStatus(student, isActive) {
+    if (deletingStudentRef.current || studentStatusActionRef.current) return;
+    studentStatusActionRef.current = true;
+    setUpdatingStudentStatusId(student.id);
+    try {
+      await api.setUserStatus('student', student.id, isActive);
+      setNotice({
+        type: 'success',
+        text: 'Student account is now {status}.',
+        values: { status: isActive ? 'Active' : 'Inactive' },
+      });
+      setRefreshKey((key) => key + 1);
+    } catch (error) {
+      reportError(error);
+    } finally {
+      studentStatusActionRef.current = false;
+      setUpdatingStudentStatusId(null);
     }
   }
 
@@ -699,19 +730,21 @@ export default function AdminDashboard() {
                 <button className="admin-export-button admin-export-excel" type="button" onClick={() => exportRecords('excel')} disabled={exporting === 'excel'}><FileSpreadsheet size={16} />{exporting === 'excel' ? t('Preparing...') : t('Download Excel')}</button>
                 <button className="admin-export-button admin-export-excel" type="button" onClick={() => exportRecords('csv')} disabled={exporting === 'csv'}><FileSpreadsheet size={16} />{exporting === 'csv' ? t('Preparing...') : t('Export to CSV (.csv)')}</button>
                 <button className="admin-export-button admin-export-word" type="button" onClick={() => exportRecords('pdf')} disabled={exporting === 'pdf'}><Printer size={16} />{exporting === 'pdf' ? t('Preparing...') : t('Print / Save as PDF')}</button>
-              </div><span className="admin-date"><CalendarDays size={15} />{t('Today')}: {today}</span></div>
+              </div><DatePicker language={language} t={t} />
+              <label className="admin-mobile-table-sort"><span>{t('Sort by')}</span><select value={studentSortBy} onChange={(event) => { setStudentSortBy(event.target.value); setStudentSortOrder('asc'); }}>{[['Registration Date', 'registrationDate'], ...STUDENT_TABLE_COLUMNS.map(([label, field, sortField = field]) => [label, sortField])].map(([label, field]) => <option key={field} value={field}>{t(label)}</option>)}</select><button type="button" onClick={() => sortStudentsBy(studentSortBy)}>{t(studentSortOrder === 'asc' ? 'Ascending' : 'Descending')}</button></label>
+            </div>
               {studentsError && <div className="admin-student-data-error" role="alert"><span>{t(studentsError)}</span><button className="admin-secondary" type="button" onClick={() => setRefreshKey((key) => key + 1)}>{t('Retry')}</button></div>}
               {loadingStudents && students.length > 0 && <p className="admin-student-loading" role="status"><span className="admin-spinner small" />{t('Loading student records…')}</p>}
-              <div className="admin-table-scroll"><table className="admin-student-table"><colgroup>{STUDENT_TABLE_WIDTHS.map((width, index) => <col key={index} style={{ width }} />)}</colgroup><thead><tr>
+              <div className="admin-table-scroll"><table className="admin-student-table"><colgroup>{STUDENT_TABLE_WIDTHS.map((width, index) => <col key={index} style={{ width: `${width}%` }} />)}</colgroup><thead><tr>
                 <th>{t('No.')}</th>
                 {STUDENT_TABLE_COLUMNS.map(([label, field, sortField = field]) => <th key={field} aria-sort={studentSortBy === sortField ? (studentSortOrder === 'asc' ? 'ascending' : 'descending') : undefined}>
-                  <button className="admin-sort-button" type="button" onClick={() => sortStudentsBy(sortField)} aria-label={t('Sort by {label}{order}', { label: t(label), order: studentSortBy === sortField ? `, ${t(studentSortOrder === 'asc' ? 'ascending' : 'descending')}` : '' })}>{t(label)}<span aria-hidden="true">{studentSortBy === sortField ? (studentSortOrder === 'asc' ? '↑' : '↓') : '↕'}</span></button>
+                  <button className="admin-sort-button" type="button" title={t(label)} onClick={() => sortStudentsBy(sortField)} aria-label={t('Sort by {label}{order}', { label: t(label), order: studentSortBy === sortField ? `, ${t(studentSortOrder === 'asc' ? 'ascending' : 'descending')}` : '' })}>{t(label)}<span aria-hidden="true">{studentSortBy === sortField ? (studentSortOrder === 'asc' ? '↑' : '↓') : '↕'}</span></button>
                 </th>)}
                 <th>{t('Actions')}</th>
               </tr></thead><tbody>
-                {loadingStudents && students.length === 0 && <tr><td className="admin-table-message" colSpan="15"><span className="admin-spinner small" />{t('Loading student records...')}</td></tr>}
-                {!loadingStudents && studentsError && students.length === 0 && <tr><td className="admin-table-message" colSpan="15">{t('Student records are unavailable. Use Retry above.')}</td></tr>}
-                {!loadingStudents && !studentsError && students.length === 0 && <tr><td className="admin-empty" colSpan="15"><strong>{t('No registered students found')}</strong><span>{t('Change the search or department filter, or register a student.')}</span></td></tr>}
+                {loadingStudents && students.length === 0 && <tr><td className="admin-table-message" colSpan="16"><span className="admin-spinner small" />{t('Loading student records...')}</td></tr>}
+                {!loadingStudents && studentsError && students.length === 0 && <tr><td className="admin-table-message" colSpan="16">{t('Student records are unavailable. Use Retry above.')}</td></tr>}
+                {!loadingStudents && !studentsError && students.length === 0 && <tr><td className="admin-empty" colSpan="16"><strong>{t('No registered students found')}</strong><span>{t('Change the search or department filter, or register a student.')}</span></td></tr>}
                 {students.map((student, index) => {
                   const rowNumber = (page - 1) * PAGE_SIZE + index + 1;
                   const fullName = [student.firstName, student.middleName, student.lastName].filter(Boolean).join(' ').trim();
@@ -734,14 +767,21 @@ export default function AdminDashboard() {
                   };
                   const name = [student.firstName, student.middleName, student.lastName].filter(Boolean).join(' ') || t('student');
                   const deleting = deletingStudentId !== null;
-                  const blockedTitle = 'Wait for the current student deletion to finish.';
-                  return <tr key={student.id}>
-                    <StudentTableCell value={rowNumber} />
-                    {STUDENT_TABLE_COLUMNS.map(([, field]) => <StudentTableCell key={field} value={values[field]} />)}
-                    <td><div className="admin-row-actions">
-                      <button type="button" className="admin-view-button" title={t(deleting ? blockedTitle : 'View {name}’s information', { name })} aria-label={t(deleting ? 'View {name}’s information; disabled while a student deletion is in progress' : 'View {name}’s information', { name })} onClick={() => loadStudentDetails(student.id)} disabled={deleting}><Eye size={14} /></button>
-                      <button type="button" title={t(deleting ? blockedTitle : 'Edit {name}’s record', { name })} aria-label={t(deleting ? 'Edit {name}’s record; disabled while a student deletion is in progress' : 'Edit {name}’s record', { name })} onClick={() => loadStudentDetails(student.id, 'edit')} disabled={deleting}><Pencil size={15} /></button>
-                      <button type="button" className="delete" title={t(deleting ? blockedTitle : 'Delete {name}’s record', { name })} aria-label={t(deleting ? 'Delete {name}’s record; disabled while a student deletion is in progress' : 'Delete {name}’s record', { name })} onClick={() => deleteStudent(student)} disabled={deleting}><Trash2 size={15} /></button>
+                  const actionBusy = deleting || updatingStudentStatusId !== null;
+                  const blockedTitle = 'Wait for the current student action to finish.';
+                  return <tr key={student.id} className="admin-student-data-row">
+                    <StudentTableCell label="No." value={rowNumber} />
+                    {STUDENT_TABLE_COLUMNS.map(([label, field]) => <StudentTableCell key={field} label={label} value={values[field]} />)}
+                    <td className="admin-student-actions-cell" data-label={t('Actions')}><div className="admin-row-actions">
+                      <button type="button" className="admin-view-button" title={t(actionBusy ? blockedTitle : 'View {name}’s information', { name })} aria-label={t(actionBusy ? 'View {name}’s information; disabled while a student action is in progress' : 'View {name}’s information', { name })} onClick={() => loadStudentDetails(student.id)} disabled={actionBusy}><Eye size={14} /></button>
+                      <button type="button" title={t(actionBusy ? blockedTitle : 'Edit {name}’s record', { name })} aria-label={t(actionBusy ? 'Edit {name}’s record; disabled while a student action is in progress' : 'Edit {name}’s record', { name })} onClick={() => loadStudentDetails(student.id, 'edit')} disabled={actionBusy}><Pencil size={15} /></button>
+                      <AccountActionsMenu
+                        account={{ ...student, name }}
+                        disabled={actionBusy}
+                        onActivate={() => updateStudentStatus(student, true)}
+                        onDeactivate={() => updateStudentStatus(student, false)}
+                        onDelete={() => deleteStudent(student)}
+                      />
                     </div></td>
                   </tr>;
                 })}
@@ -790,6 +830,8 @@ export default function AdminDashboard() {
 
         {activePage === 'User Management' && <AdminUserManagement
           departments={departments}
+          years={years}
+          currentAdminId={session.user?.id}
           refreshKey={refreshKey}
           onAddStudent={() => setModal({ type: 'create', student: {} })}
           onEditUser={(managedUser) => managedUser.role === 'student'
@@ -1362,8 +1404,11 @@ function StudentModal({ modal, departments, years, saving, onClose, onSave, onCr
     zoneName: student.zoneName || student.zone?.name || '',
     woredaName: student.woredaName || student.woreda?.name || '',
     password: '',
+    isActive: student.isActive ?? true,
     registrationStatus: student.registrationStatus || 'Pending',
   });
+  const createRole = modal.role || 'student';
+  const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [existingStudentId, setExistingStudentId] = useState('');
@@ -1434,7 +1479,10 @@ function StudentModal({ modal, departments, years, saving, onClose, onSave, onCr
     setFieldErrors({});
     setFormError('');
     setExistingStudentId('');
-    const errors = validateStudentFields(values, type === 'create');
+    const errors = validateStudentFields(values, type === 'create', createRole);
+    if (type === 'create' && values.password !== passwordConfirmation) {
+      errors.passwordConfirmation = 'The passwords do not match.';
+    }
     if (Object.keys(errors).length) {
       setFieldErrors(errors);
       return;
@@ -1443,7 +1491,7 @@ function StudentModal({ modal, departments, years, saving, onClose, onSave, onCr
       setFieldErrors({ departmentId: 'Choose a valid department.' });
       return;
     }
-    if (type === 'create' && !years.some((item) => String(item.id) === values.registrationYearId && item.isActive)) {
+    if (type === 'create' && createRole === 'student' && !years.some((item) => String(item.id) === values.registrationYearId && item.isActive)) {
       setFieldErrors({ registrationYearId: 'Choose a valid active year.' });
       return;
     }
@@ -1457,7 +1505,7 @@ function StudentModal({ modal, departments, years, saving, onClose, onSave, onCr
     submittingRef.current = true;
     try {
       const error = type === 'create'
-        ? await onCreate(submittedValues)
+        ? await onCreate(submittedValues, createRole)
         : await onSave(student.id, submittedValues, student.role);
       if (error?.details?.existingStudentId) {
         setExistingStudentId(error.details.existingStudentId);
@@ -1497,8 +1545,8 @@ function StudentModal({ modal, departments, years, saving, onClose, onSave, onCr
                 <label>{t('Middle Name')}<input value={values.middleName} onChange={(event) => update('middleName', event.target.value)} maxLength="80" required />{fieldErrors.middleName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.middleName)}</small>}</label>
                 <label>{t('Last Name')}<input value={values.lastName} onChange={(event) => update('lastName', event.target.value)} maxLength="80" required />{fieldErrors.lastName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.lastName)}</small>}</label>
                 <div className="admin-edit-new-fields">
-                  <label>{t('Spiritual Name')}<input value={values.spiritualName} onChange={(event) => update('spiritualName', event.target.value.replace(/[^\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]/gu, ''))} maxLength="100" required={type === 'create'} />{fieldErrors.spiritualName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.spiritualName)}</small>}</label>
-                  <label>{t('Birth Year (E.C.)')}<input value={values.birthYear} onChange={(event) => update('birthYear', event.target.value.replace(/[^0-9]/g, '').slice(0, 4))} type="number" inputMode="numeric" step="1" required={type === 'create'} />{fieldErrors.birthYear && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.birthYear)}</small>}</label>
+                  <label>{t('Spiritual Name')}<input value={values.spiritualName} onChange={(event) => update('spiritualName', event.target.value.replace(/[^\p{Script=Ethiopic}\p{Script=Latin}\p{M} ]/gu, ''))} maxLength="100" required={type === 'create' && createRole === 'student'} />{fieldErrors.spiritualName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.spiritualName)}</small>}</label>
+                  <label>{t('Birth Year (E.C.)')}<input value={values.birthYear} onChange={(event) => update('birthYear', event.target.value.replace(/[^0-9]/g, '').slice(0, 4))} type="number" inputMode="numeric" step="1" required={type === 'create' && createRole === 'student'} />{fieldErrors.birthYear && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.birthYear)}</small>}</label>
                 </div>
                 <label>{t('Email')}<input type="email" value={values.email} onChange={(event) => update('email', event.target.value)} maxLength="254" />{fieldErrors.email && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.email)}</small>}</label>
                 <label>{t('Mobile Number')}<input value={values.phoneNumber} onChange={(event) => update('phoneNumber', event.target.value.replace(/[^0-9]/g, '').slice(0, 10))} type="tel" inputMode="numeric" maxLength="10" required />{fieldErrors.phoneNumber && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.phoneNumber)}</small>}</label>
@@ -1515,16 +1563,18 @@ function StudentModal({ modal, departments, years, saving, onClose, onSave, onCr
                   {fieldErrors.gender && <small id="admin-edit-gender-error" className="admin-edit-field-error" role="alert">{t(fieldErrors.gender)}</small>}
                 </fieldset>
                 <label>{t('Department')}<Select value={values.departmentId} onChange={(value) => update('departmentId', value)} items={departments} placeholder="Select Department" disabled={!departments.length} aria-invalid={Boolean(fieldErrors.departmentId)} />{fieldErrors.departmentId && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.departmentId)}</small>}</label>
-                <label>{t('Year (E.C.)')}<Select value={values.registrationYearId} onChange={(value) => update('registrationYearId', value)} items={years.map((year) => ({ id: year.id, name: String(year.year), isActive: year.isActive }))} placeholder="Select Year" disabled={!years.length} allowInactive={type !== 'create'} aria-invalid={Boolean(fieldErrors.registrationYearId)} />{fieldErrors.registrationYearId && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.registrationYearId)}</small>}</label>
+                {(type !== 'create' || createRole === 'student') && <label>{t('Year (E.C.)')}<Select value={values.registrationYearId} onChange={(value) => update('registrationYearId', value)} items={years.map((year) => ({ id: year.id, name: String(year.year), isActive: year.isActive }))} placeholder="Select Year" disabled={!years.length} allowInactive={type !== 'create'} aria-invalid={Boolean(fieldErrors.registrationYearId)} />{fieldErrors.registrationYearId && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.registrationYearId)}</small>}</label>}
                 <label>{t('Year Level')}<select value={values.yearLevel} onChange={(event) => update('yearLevel', event.target.value)} aria-invalid={Boolean(fieldErrors.yearLevel)} required><option value="" disabled>{t('Select Year Level')}</option>{YEAR_LEVELS.map((level) => <option key={level} value={level}>{t(level)}</option>)}</select>{fieldErrors.yearLevel && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.yearLevel)}</small>}</label>
                 <label>{t('Region')}<input value={values.regionName} onChange={(event) => update('regionName', event.target.value)} onInvalid={showRequiredLocationError('regionName', 'Region')} maxLength="100" required aria-invalid={Boolean(fieldErrors.regionName)} />{fieldErrors.regionName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.regionName)}</small>}</label>
                 <label>{t('Zone')}<input value={values.zoneName} onChange={(event) => update('zoneName', event.target.value)} onInvalid={showRequiredLocationError('zoneName', 'Zone')} maxLength="100" required aria-invalid={Boolean(fieldErrors.zoneName)} />{fieldErrors.zoneName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.zoneName)}</small>}</label>
                 <label>{t('Woreda')}<input value={values.woredaName} onChange={(event) => update('woredaName', event.target.value)} onInvalid={showRequiredLocationError('woredaName', 'Woreda')} maxLength="100" required aria-invalid={Boolean(fieldErrors.woredaName)} />{fieldErrors.woredaName && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.woredaName)}</small>}</label>
                 {type === 'create' && <label>{t('Password')}<PasswordField name="password" label="Password" autoComplete="new-password" value={values.password} onChange={(event) => update('password', event.target.value)} minLength="8" required />{fieldErrors.password && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.password)}</small>}</label>}
+                {type === 'create' && <label>{t('Confirm Password')}<PasswordField name="passwordConfirmation" label="Confirm Password" autoComplete="new-password" value={passwordConfirmation} onChange={(event) => { setPasswordConfirmation(event.target.value); setFieldErrors((current) => ({ ...current, passwordConfirmation: undefined })); }} minLength="8" required />{fieldErrors.passwordConfirmation && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.passwordConfirmation)}</small>}</label>}
+                {type === 'create' && <label>{t('Account Status')}<select value={values.isActive ? 'active' : 'inactive'} onChange={(event) => update('isActive', event.target.value === 'active')}><option value="active">{t('Active')}</option><option value="inactive">{t('Inactive')}</option></select></label>}
                 {type === 'edit' && <label>{t('Registration Status')}<select value={values.registrationStatus} onChange={(event) => update('registrationStatus', event.target.value)}><option value="Active">{t('Active')}</option><option value="Registered">{t('Registered')}</option><option value="Pending">{t('Pending')}</option><option value="Not Registered">{t('Not Registered')}</option></select>{fieldErrors.registrationStatus && <small className="admin-edit-field-error" role="alert">{t(fieldErrors.registrationStatus)}</small>}</label>}
                 {formError && <p className="admin-form-error" role="alert">{t(formError)}</p>}
                 {existingStudentId && <button type="button" className="admin-secondary" onClick={() => onLoadStudent(existingStudentId)}>{t('View existing student')}</button>}
-                <div className="admin-modal-actions"><button type="button" className="admin-secondary" onClick={onClose} disabled={saving}>{t('Cancel')}</button><button type="submit" className="admin-primary" disabled={saving}><Check size={16} />{saving ? t(type === 'create' ? 'Creating...' : 'Saving...') : type === 'create' ? t('Create Student Account') : t('Save Changes')}</button></div>
+                <div className="admin-modal-actions"><button type="button" className="admin-secondary" onClick={onClose} disabled={saving}>{t('Cancel')}</button><button type="submit" className="admin-primary" disabled={saving}><Check size={16} />{saving ? t(type === 'create' ? 'Creating...' : 'Saving...') : type === 'create' ? t(createRole === 'admin' ? 'Create Admin Account' : 'Create Student Account') : t('Save Changes')}</button></div>
               </form>}
       </section>
     </div>

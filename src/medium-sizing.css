@@ -80,8 +80,6 @@ body .admin-department-actions button,
 body .admin-contact-actions button,
 body .admin-contact-reply button,
 body .admin-users-add,
-body .admin-users-pagination button,
-body .admin-table-footer button,
 body .admin-settings-actions button {
   min-height: var(--medium-button-height);
   font-size: var(--medium-button-font-size);
@@ -98,6 +96,13 @@ body .admin-department-table td,
 body .admin-users-table td {
   height: var(--medium-table-row-height);
   min-height: var(--medium-table-row-height);
+}
+
+@media (max-width: 1500px) {
+  body .admin-student-table td {
+    height: auto;
+    min-height: 0;
+  }
 }
 
 @media (max-width: 650px) {

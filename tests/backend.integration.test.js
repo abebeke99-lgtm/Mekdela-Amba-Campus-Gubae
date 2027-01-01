@@ -1006,6 +1006,37 @@ test('real PostgreSQL migration, CRUD, auth, and authorization workflow', {
     );
     assert.equal(await bcrypt.compare('Managed-Student!2026', persistedManagedStudent.rows[0].password_hash), true);
 
+    await admin.post('/api/admin/users/bulk/deactivate').send({
+      users: [
+        { role: 'admin', id: managedAdminId },
+        { role: 'student', id: managedStudentId },
+      ],
+    }).expect(200).then((response) => assert.equal(response.body.count, 2));
+    const bulkDeactivated = await database.query(
+      `SELECT
+         (SELECT is_active FROM admins WHERE id = $1) AS admin_active,
+         (SELECT is_active FROM students WHERE id = $2) AS student_active`,
+      [managedAdminId, managedStudentId],
+    );
+    assert.deepEqual(bulkDeactivated.rows[0], { admin_active: false, student_active: false });
+    await admin.post('/api/admin/users/bulk/activate').send({
+      users: [
+        { role: 'student', id: managedStudentId },
+        { role: 'admin', id: managedAdminId },
+      ],
+    }).expect(200).then((response) => assert.equal(response.body.count, 2));
+    await admin.post('/api/admin/users/bulk/deactivate').send({
+      users: [
+        { role: 'admin', id: initialAdminId },
+        { role: 'student', id: managedStudentId },
+      ],
+    }).expect(409);
+    const protectedBulkState = await database.query(
+      'SELECT is_active FROM students WHERE id = $1',
+      [managedStudentId],
+    );
+    assert.equal(protectedBulkState.rows[0].is_active, true);
+
     const addedAdmin = request.agent(app);
     const addedAdminLogin = await addedAdmin.post('/api/auth/login')
       .send({ identifier: createdAdminAccount.body.user.username, password: managedRegistration.password })

@@ -77,6 +77,9 @@ test('admin-only routes reject anonymous requests', async () => {
   await request(app).get('/api/admin/students').expect(401);
   await request(app).post('/api/admin/students').send({}).expect(401);
   await request(app).get('/api/admin/profile').expect(401);
+  await request(app).post('/api/admin/users/bulk/activate').send({ users: [] }).expect(401);
+  await request(app).post('/api/admin/users/bulk/deactivate').send({ users: [] }).expect(401);
+  await request(app).post('/api/admin/users/bulk/delete').send({ users: [] }).expect(401);
   await request(app).put('/api/admin/profile').send({}).expect(401);
   await request(app).put('/api/admin/password').send({
     currentPassword: 'current-password',
@@ -98,6 +101,20 @@ test('current-user endpoint returns a JSON 401 when signed out without requiring
     error: 'Sign in is required.',
     message: 'Sign in is required.',
   });
+});
+
+test('invalid session cookies are rejected and cleared', async () => {
+  const cookieName = process.env.NODE_ENV === 'production'
+    ? '__Host-mekdela-session'
+    : 'mekdela-session';
+  const response = await request(app)
+    .get('/api/auth/me')
+    .set('Cookie', `${cookieName}=invalid-session-token`)
+    .expect(401);
+
+  assert.ok(response.headers['set-cookie']?.some((cookie) => (
+    cookie.startsWith(`${cookieName}=;`) && cookie.includes('Max-Age=0')
+  )));
 });
 
 test('student profile mutations require an authenticated student session', async () => {

@@ -171,12 +171,23 @@ export const studentCreateSchema = z.union([
 ]);
 export const managedUserCreateSchema = z.object({
   ...studentCreateFields,
+  spiritualName: optionalSpiritualName,
+  birthYear: optionalBirthYear,
   registrationYearId: uuid.optional(),
   regionName: locationName,
   zoneName: locationName,
   woredaName: locationName,
+  isActive: z.boolean().optional(),
   role: z.enum(['admin', 'student']).default('student'),
-}).strict();
+}).strict().superRefine((user, context) => {
+  if (user.role !== 'student') return;
+  if (!user.spiritualName) {
+    context.addIssue({ code: 'custom', path: ['spiritualName'], message: spiritualNameRequiredError });
+  }
+  if (user.birthYear == null) {
+    context.addIssue({ code: 'custom', path: ['birthYear'], message: birthYearRequiredError });
+  }
+});
 export const managedAdminUpdateSchema = z.object({
   firstName: registrationName,
   middleName: registrationName,
@@ -338,10 +349,21 @@ export const adminUserListQuerySchema = z.object({
   status: z.enum(['active', 'inactive']).optional(),
   departmentId: uuid.optional(),
   gender: gender.optional(),
+  year: z.string().regex(/^\d{4}$/).optional(),
   sortBy: z.enum(['id', 'firstName', 'lastName', 'username', 'phoneNumber', 'gender', 'department', 'role', 'status', 'registrationDate']).default('registrationDate'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 }).strict();
 export const adminUserStatusSchema = z.object({ isActive: z.boolean() }).strict();
+const bulkUserId = uuid.transform((id) => id.toLowerCase());
+export const adminUserBulkSchema = z.object({
+  users: z.array(z.object({
+    role: z.enum(['admin', 'student']),
+    id: bulkUserId,
+  }).strict()).min(1).max(100),
+}).strict().refine(
+  ({ users }) => new Set(users.map(({ role, id }) => `${role}:${id}`)).size === users.length,
+  { message: 'A user may only appear once in a bulk action.', path: ['users'] },
+);
 export const adminUsernameUpdateSchema = z.object({ username: adminUsername }).strict();
 export const adminUserPasswordResetSchema = z.object({ password }).strict();
 
